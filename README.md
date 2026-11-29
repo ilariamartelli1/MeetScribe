@@ -9,7 +9,7 @@ MeetScribe is a local, Dockerized meeting assistant in development. It transcrib
 - [`app/infrastructure/`](app/infrastructure/): configuration, uploads, inference gating and model integrity.
 - [`app/web/`](app/web/): browser interface. [`app/main.py`](app/main.py) and [`app/container_start.py`](app/container_start.py) are the API and container entry points.
 - [`test/`](test/): unit tests, integration tests, fixtures and experiments.
-- [`docs/`](docs/README.md): architecture notes, reports, investigations and status. [`plan.md`](plan.md) tracks development.
+- [`docs/`](docs/README.md): architecture notes, reports, investigations, status and the independent enhancement backlog. [`plan.md`](plan.md) tracks numbered delivery milestones.
 - `Dockerfile` and `compose*.yaml`: container build and runtime configurations.
 
 **Current status:** A FastAPI app runs in Docker with either GPU access or an explicit CPU test configuration. With the optional local Ollama profile running, a local browser page accepts bounded WAV/MP3 uploads, shows and edits only the draft meeting summary, supports review, and downloads matching TXT/JSON minutes. TXT contains minutes only; JSON export v1 also contains source transcript segments and anonymous speaker IDs. Transcript text is not included in normal job-status responses or displayed in the browser; a low-prominence footer button downloads it explicitly without leaving the page. Results are temporary and are not restored on refresh or restart. The first-release checkpoint has been verified on synthetic fixtures, not representative real meetings. See [plan.md](plan.md) for the reviewable checkpoints.

@@ -7,7 +7,9 @@
 - [Investigations](investigations/): experiments, comparisons and analyses
   of technical behavior and limitations.
 - [Status](status/): recorded test results and the security overview.
+- [Backlog](backlog.md): unordered, independent enhancement ideas.
 
 The [delivery plan](../plan.md) describes the current implementation and
-planned work. Historical reports describe their original runs and should not
-be treated as current results.
+numbered milestones; Sprints 4 and 5 are currently on hold. The backlog contains
+work that can be selected independently of those milestones. Historical reports
+describe their original runs and should not be treated as current results.
