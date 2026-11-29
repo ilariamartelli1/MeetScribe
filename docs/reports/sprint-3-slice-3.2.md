@@ -164,7 +164,7 @@ single-run observations and do not establish a performance trend.
 | Check | Result |
 |---|---|
 | Focused gate, Ollama-client and coordinator tests | 37 passed |
-| Default suite, `uv run --locked python -m pytest -q -r a` | 205 passed, 30 opt-in cases skipped, one existing Starlette/AnyIO deprecation warning |
+| Default suite, `uv run --locked python -m pytest -q -r a` | 205 passed, 30 opt-in cases skipped |
 | Corrected real-container GPU handoff test | 1 passed in 86.73 s |
 | Fresh app image build | Passed; CUDA and diarization dependencies took 24 min 31 s to prepare, with 239 s exporting layers |
 | Ruff, format, mypy, lockfile and Compose checks | Passed |

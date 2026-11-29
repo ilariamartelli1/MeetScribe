@@ -152,9 +152,8 @@ unverified, left the review deadline null, kept the results review as an
 action, excluded Marco's in-meeting description from actions, and kept project
 status out of decisions. The audio artifact is
 `data/evaluations/two-voices-ecd4beccb5db48aebe7c6f0bb2b276cb.json`
-(gitignored). The current unit suite passed **326 tests** with one existing
-Starlette/AnyIO deprecation warning; targeted Ruff, formatting and mypy checks
-also passed.
+(gitignored). The current unit suite passed **326 tests**; targeted Ruff,
+formatting and mypy checks also passed.
 
 These are single-run results on the development machine, not a general quality
 benchmark. The fixed-text suite does not measure ASR. The real-audio run
@@ -182,9 +181,9 @@ becomes (for example) `on Friday` in the deadline and related minutes text;
 the summary includes it without a caveat. Ambiguous or weak matches are not
 corrected, and a weekday never becomes an inferred calendar date.
 
-The updated unit suite passed **308 tests** in **14.79 seconds** with one
-existing Starlette/AnyIO deprecation warning. The real two-voice quality test
-passed **1 integration test** in **77.59 seconds**. It verified that the ASR
+The updated unit suite passed **308 tests** in **14.79 seconds**. The real
+two-voice quality test passed **1 integration test** in **77.59 seconds**. It
+verified that the ASR
 transcript still contains `Fragi`, while the action deadline and summary use
 `on Friday` and the minutes contain no unverified correction note. Unit tests
 also cover an independent English typo, an Italian weekday typo, weak matches

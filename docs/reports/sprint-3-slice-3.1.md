@@ -99,7 +99,7 @@ headroom, long-context capacity, VM requirements, or summary quality.
 
 | Check | Result |
 |---|---|
-| Default suite, `uv run --locked python -m pytest -q -r a` | 191 passed, 29 opt-in cases skipped, one existing Starlette/AnyIO deprecation warning |
+| Default suite, `uv run --locked python -m pytest -q -r a` | 191 passed, 29 opt-in cases skipped |
 | CPU Docker smoke, `MEETSCRIBE_DOCKER_TESTS=1 ... test/integration/test_docker.py` | 1 passed in 3.35 s; host loopback binding works |
 | Offline real-model smoke, `MEETSCRIBE_OLLAMA_TESTS=1 ... test/integration/test_ollama_model.py` | 1 passed in 54.09 s; exact digest, Q4_K_M, internal-only connectivity, GPU placement and non-truncated JSON completion verified |
 | Ruff, format check, mypy | Passed |

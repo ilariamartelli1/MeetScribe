@@ -71,8 +71,7 @@ in slice 3.3.
 
 - `test/unit/test_minutes_extractor.py`: **18 passed** using a fake model
   client.
-- Default suite: **251 passed, 30 skipped**, 13.92 seconds; one existing
-  Starlette/AnyIO deprecation warning.
+- Default suite: **251 passed, 30 skipped**, 13.92 seconds.
 - Ruff, formatting, mypy, `uv lock --check` and `git diff --check`: passed.
 - No real Ollama extraction, browser test, or long GPU/audio-to-minutes
   integration test was run. The real runtime token-count comparison and

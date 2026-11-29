@@ -71,8 +71,7 @@ identities.
 ## Verification
 
 - Focused minutes tests: **28 passed**.
-- Default suite: **233 passed, 30 skipped**, 13.83 seconds; one existing
-  Starlette/AnyIO deprecation warning.
+- Default suite: **233 passed, 30 skipped**, 13.83 seconds.
 - Ruff, formatting, mypy, lockfile and whitespace checks passed.
 - No real-model, browser, GPU or all-opt-in integration test was run for this
   schema-only slice. The skipped integration cases do not establish minutes

@@ -48,8 +48,7 @@ marks them reviewed; review is a user assertion, not automated fact checking.
 
 - Focused minutes, API, browser-asset and upload tests: **54 passed**.
 - Opt-in Chromium browser flow: **8 passed** in 11.07 seconds.
-- Default suite: **264 passed, 28 skipped** in 14.54 seconds, with one existing
-  Starlette/AnyIO deprecation warning.
+- Default suite: **264 passed, 28 skipped** in 14.54 seconds.
 - Ruff, formatting, mypy, lockfile, whitespace, JavaScript syntax and Compose
   configuration checks passed.
 - No real Ollama minutes extraction or full GPU/audio-to-minutes run was

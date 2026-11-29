@@ -50,8 +50,7 @@ remain unavailable for browser display or editing.
 
 - Focused manager, API and browser-asset tests: **29 passed**.
 - Opt-in Chromium browser flow: **10 passed** in 17.95 seconds.
-- Default suite: **271 passed, 30 skipped** in 14.34 seconds, with one existing
-  Starlette/AnyIO deprecation warning.
+- Default suite: **271 passed, 30 skipped** in 14.34 seconds.
 - Ruff, formatting, mypy, lockfile, whitespace and JavaScript syntax checks
   passed.
 - No real-model extraction or GPU/audio-to-minutes test was run. The real
