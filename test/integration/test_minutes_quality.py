@@ -114,9 +114,11 @@ def _assert_known_asr_error_quality(evaluation: dict[str, object]) -> None:
             f"An in-meeting description became a follow-up action: {item.description}"
         )
     assert all(
-        not re.search(r"\bon schedule\b", decision.text, re.IGNORECASE)
+        not re.search(
+            r"\bon schedule\b|\breview(?:\s+the)?\s+results?\b", decision.text, re.I
+        )
         for decision in minutes.decisions
-    ), "Project status must not be classified as a decision."
+    ), "Project status and follow-up work must not be classified as decisions."
 
     output_text = " ".join(
         [

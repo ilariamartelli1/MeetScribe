@@ -1,6 +1,6 @@
 # Test status
 
-Snapshot: 2026-11-24. Baseline repository commit: `d92579f`; results from the
+Snapshot: 2026-11-25. Baseline repository commit: `d92579f`; results from the
 current worktree are identified in their rows. This document records observed
 results, not a live dashboard. Results apply to the stated environment and
 test inputs; reruns may differ.
@@ -18,7 +18,7 @@ means no matching result or duration is documented.
 | Name | Test/setup | Reported result | Reported runtime |
 |---|---|---|---:|
 | Integration - GPU Handoff | [`test/integration/test_gpu_handoff.py`](../../test/integration/test_gpu_handoff.py)::`test_real_gpu_handoff_serializes_and_releases_all_models` | **PASS** ([Slice 3.2](../reports/sprint-3-slice-3.2.md)) | 86.73 s ([Slice 3.2](../reports/sprint-3-slice-3.2.md)) |
-| Integration - Minutes Quality | [`test/integration/test_minutes_quality.py`](../../test/integration/test_minutes_quality.py)::`test_real_audio_to_minutes_quality_report` (supports `MEETSCRIBE_MINUTES_QUALITY_CASES`) | Historical English MP3-only **PASS** (16,384 context / 4,096 output; sampled GPU peak 4,710/6,141 MiB); earlier English WAV pass at 12,288/1,024; Italian and known-ASR-error cases not rerun | 203.09 s (MP3); 126.09 s (WAV); 322.69 s (full, historical) |
+| Integration - Minutes Quality | [`test/integration/test_minutes_quality.py`](../../test/integration/test_minutes_quality.py)::`test_real_audio_to_minutes_quality_report` (supports `MEETSCRIBE_MINUTES_QUALITY_CASES`) | Latest full three-case run generated all drafts at 26,112 context but **failed** the known-error semantic check; English/Italian reference review found omissions. Peak GPU 4,635/6,141 MiB; no GPU error/OOM. Historical English-only runs passed. | 230.05 s (latest full); 203.09 s (MP3); 126.09 s (WAV); 322.69 s (historical initial run) |
 | Manual - AMI Long-Audio Capacity | Local AMI benchmark; full metrics in [minutes context scaling](../investigations/minutes-context-scaling.md) | 10m44s ES2010a **transcription + minutes PASS** at 26,112; 57m32s EN2001b **transcription PASS**, minutes preflight rejected at 16,384. Not a semantic-quality test or three-hour capacity proof. | 237.38 s (ES2010a at 26,112); 92.91 s and 419.24 s (earlier runs at 16,384) |
 | Integration - Ollama Model | [`test/integration/test_ollama_model.py`](../../test/integration/test_ollama_model.py)::`test_pinned_ollama_model_runs_offline_on_gpu` | **PASS** at 26,112 context; Ollama placed 75% on GPU / 25% CPU (26/37 layers on GPU). Historical all-GPU result: [Slice 3.1](../reports/sprint-3-slice-3.1.md) | 59.65 s (26,112); 54.09 s ([Slice 3.1](../reports/sprint-3-slice-3.1.md)) |
 | Integration - Browser - Fake Inference | [`test/integration/test_browser_flow.py`](../../test/integration/test_browser_flow.py):<br>`test_real_api_upload_summary_edit_review_and_direct_transcript_download`;<br>`test_regeneration_requires_confirmation_before_replacing_saved_edits`;<br>`test_stale_minutes_are_read_only_until_regenerated`;<br>`test_capacity_confirmation_precedes_replacement` (2 cases);<br>`test_cancel_running_transcription`;<br>`test_cancel_running_minutes_generation`;<br>`test_real_api_cancels_running_fake_transcription`;<br>`test_cancel_error_remains_visible_and_cancel_can_be_retried`;<br>`test_job_failure_is_visible_as_text` | Updated direct-download case **passed**; full configuration last ran in Slice 3.7 (10 passed, using the earlier separate-page case) | Updated case: 4.88 s; Slice 3.6: 17.95 s ([report](../reports/sprint-3-slice-3.6.md)); Slice 3.7 runtime not reported |
@@ -66,23 +66,21 @@ rejection of the unsupported deadline. No model or integration test was run
 for this update.
 
 **Direct transcript download update:** The focused browser-assets unit tests
-passed **8 tests** in 0.55 seconds with the existing Starlette/AnyIO warning.
+passed **8 tests** in 0.55 seconds.
 The updated fake-inference browser case passed in 4.88 seconds, covering
 download errors, successful download and preservation of unsaved summary edits.
 The remaining browser cases and real-model, GPU and Docker tests were not run.
 
 **Provider-independent pipeline update:** The unit-only command
 `uv run --locked python -m pytest -q test/unit` passed **285 tests** in
-14.48 seconds, with one existing Starlette/AnyIO deprecation warning and no
-skips. It includes fake-provider and spawned-worker checks, not real-model
-execution. Real-model, GPU handoff, browser, Docker and other integration
+14.48 seconds with no skips. It includes fake-provider and spawned-worker
+checks, not real-model execution. Real-model, GPU handoff, browser, Docker and other integration
 tests were not run for this refactor; the integration results above remain
 historical.
 
 **Application folder grouping update:** The default suite passed **277 tests**
-and skipped **31 opt-in cases** in 14.61 seconds, with the existing
-Starlette/AnyIO deprecation warning. The added checks cover adapter imports,
-shared manifest paths and the container startup module entry point. Ruff,
+and skipped **31 opt-in cases** in 14.61 seconds. The added checks cover
+adapter imports, shared manifest paths and the container startup module entry point. Ruff,
 formatting and mypy passed. No opt-in real-model, Docker, browser or other
 integration runs were performed; the historical configuration results above
 were not rerun.
@@ -115,9 +113,8 @@ and bounded output settings are recorded in the
 
 **Sprint 3.2 update:** Added the shared GPU inference gate and release-verified
 Ollama client. The latest default suite passed **205 tests and skipped 30
-opt-in cases** in 14.14 seconds, with one existing Starlette/AnyIO deprecation
-warning. The corrected offline real-container handoff test passed in 86.73
-seconds; ASR, GPU diarization, Ollama generation/concurrent requests,
+opt-in cases** in 14.14 seconds. The corrected offline real-container handoff
+test passed in 86.73 seconds; ASR, GPU diarization, Ollama generation/concurrent requests,
 cancellation and the subsequent ASR stage all completed. It sampled memory
 every 0.5 seconds, observed at most about 0.53 seconds between samples during
 active stages, and confirmed 100% GPU placement for Qwen3. The run peaked at
@@ -129,15 +126,13 @@ opt-in integration checks and the all-opt-in suite were not rerun.
 **Sprint 3.3 update:** Added strict minutes response/export schemas and separate
 completeness, citation and evidence checks. The focused contract and validation
 tests passed **28 tests**. The latest default suite passed **233 tests and
-skipped 30 opt-in cases** in 13.83 seconds, with the same existing
-Starlette/AnyIO deprecation warning. The opt-in GPU, Ollama, browser and
+skipped 30 opt-in cases** in 13.83 seconds. The opt-in GPU, Ollama, browser and
 accuracy integration tests were not run for this schema-only slice; see the
 [slice 3.3 report](../reports/sprint-3-slice-3.3.md) for semantic-validation limits.
 
 **Sprint 3.4 update:** Added a bounded Ollama minutes extractor. Its focused
 fake-client tests passed **18 tests**. The default suite passed **251 tests and
-skipped 30 opt-in cases** in 13.92 seconds, with the same existing
-Starlette/AnyIO deprecation warning; Ruff, formatting, mypy, lockfile and
+skipped 30 opt-in cases** in 13.92 seconds; Ruff, formatting, mypy, lockfile and
 whitespace checks passed. No real-model extraction or GPU/audio-to-minutes
 integration test was run, so the template reserve and measured runtime token
 counts remain unverified against an actual extraction. See the
@@ -147,7 +142,7 @@ counts remain unverified against an actual extraction. See the
 summary-only edit/review/export UI. The focused minutes, API, asset and upload
 checks passed **54 tests**; the opt-in Chromium browser flow passed **8 tests**
 in 11.07 seconds. The default suite passed **264 tests and skipped 28 opt-in
-cases** in 14.54 seconds, with the same Starlette/AnyIO deprecation warning.
+cases** in 14.54 seconds.
 Ruff, formatting, mypy, lockfile, whitespace, JavaScript syntax and Compose
 configuration checks passed. TXT minutes contain only the summary; JSON export
 v1 intentionally includes source transcript segments. Manual edits permit
@@ -165,7 +160,7 @@ requires explicit confirmation before overwriting manual edits and keeps the
 previous draft if cancelled or failed. The focused manager/API/asset checks
 passed **29 tests**; the opt-in Chromium browser suite passed **10 tests** in
 17.95 seconds. The default suite passed **271 tests and skipped 30 opt-in
-cases** in 14.34 seconds, with the same deprecation warning. Ruff, formatting,
+cases** in 14.34 seconds. Ruff, formatting,
 mypy, lockfile, whitespace and JavaScript syntax checks passed. No real-model
 extraction or GPU/audio-to-minutes test was run; see the
 [slice 3.6 report](../reports/sprint-3-slice-3.6.md). The historical all-opt-in run below
@@ -221,9 +216,8 @@ decisions. The earlier 12-check and 6-check results above are historical runs
 from before consolidation.
 
 After removing test-harness-only unit modules, the provider-independent suite
-passed **301 tests** in **14.43 seconds** with one existing Starlette/AnyIO
-deprecation warning. Targeted Ruff, formatting and mypy checks passed. The full
-integration suite, long
+passed **301 tests** in **14.43 seconds**. Targeted Ruff, formatting and mypy
+checks passed. The full integration suite, long
 297-second minutes-context test, and separate exact-text ASR test were not run
 in this iteration. At that point, slice 3.7 remained incomplete; the later
 English-only context rerun is recorded below.
@@ -238,8 +232,7 @@ uv run --locked python -m pytest -q -r a --durations=0
 ```
 
 Result: **217 passed, 1 failed, 1 XFAIL, 0 skipped** in 352.51 seconds
-(5:52.51), with one Starlette/AnyIO deprecation warning. The failure was the
-known two-voice exact-text mismatch above. The real-model English/Italian
+(5:52.51). The failure was the known two-voice exact-text mismatch above. The real-model English/Italian
 speaker-attributed fixture setup took 31.90 seconds for both jobs; pytest
 attributes shared module-fixture setup to its first test.
 
@@ -280,8 +273,7 @@ historical 24-integration-case totals below do not include this new opt-in case.
   cases have 22 passes, 1 failure and 1 XFAIL. These results came from multiple
   runs, not one full-suite invocation.
 
-The default suite emitted one Starlette/AnyIO deprecation warning. The
-production-adapter GPU checks used the explicitly configured 30-second ASR
+The production-adapter GPU checks used the explicitly configured 30-second ASR
 window. Some feasibility tests use the model directly, and diarization
 feasibility also tests CPU. Synthetic fixtures do not establish accuracy on
 real meetings.
@@ -416,7 +408,7 @@ explicit weekday typo only when one weekday is a strong, unique match and
 named-term checks do not apply. The corrected phrase appears in the action
 deadline and summary; the original transcript remains unchanged, and no
 calendar date is inferred. On that branch, the unit suite passed **308 tests**
-in **14.79 seconds** with one existing Starlette/AnyIO deprecation warning.
+in **14.79 seconds**.
 The filtered real two-voice quality test passed **1 integration test** in
 **77.59 seconds**, verifying `on Friday` while the ASR transcript still says
 `Fragi`. Unit tests also cover an independent English typo, an Italian weekday
@@ -541,3 +533,51 @@ MiB** during transcription, out of **6,141 MiB** total; no GPU error occurred.
 This validates generation and export shape for this fixture, not semantic
 quality. Italian and known-ASR-error cases were not included, so the
 three-case checkpoint remains incomplete.
+
+## Full three-case minutes-quality evaluation (2026-11-25)
+
+The full opt-in command
+`MEETSCRIBE_MINUTES_QUALITY_TESTS=1 uv run --locked python -m pytest -q -s test/integration/test_minutes_quality.py`
+generated all three drafts at a 26,112-token context, then **failed 1 test**
+in **230.05 seconds**. The known-error case correctly retained the Friday
+deadline as `"on Friday"` without inventing a calendar date, but incorrectly
+listed “We will review the results on Friday” as a decision as well as an
+action. Strengthened prompt/schema instructions did not resolve this.
+
+For the known-error recording, the initial three-case run listed “Take notes”
+and “Describe latest changes to the service” as follow-up actions, treated
+“Project is on schedule” as a decision, and omitted the deadline from the
+results-review action. In the latest run, neither in-meeting activity was
+listed as an action, project status was not listed as a decision, and the
+results-review action retained `"on Friday"`. However, that action was also
+listed as a decision. These are individual observed outputs, not proof that
+the prompt changes reliably improve other meetings.
+
+Reference review found the English transcript said `Elina` twice where the
+reviewed script says `Elena`. The minutes captured the April 14 demonstration
+and €2,400 budget but omitted several follow-ups and the speaker-label delay
+decision; Marco's longer-recording memory task also had no structured owner.
+The Italian minutes captured the release decision and two assigned tasks, but
+left Marco and Anna's structured owner fields null, omitted the demo date and
+budget, and incorrectly listed the scheduled May 27 meeting as an action.
+Per-case token counts, elapsed times and findings are in the
+[slice 3.7 report](../reports/sprint-3-slice-3.7.md).
+
+The expanded prompt increased the context required by the conservative
+preflight estimate; the configured context limit itself remained **26,112
+tokens**. The previously successful ES2010a run had a **25,857-token** total
+bound, while a later user run reported **27,003**, exceeding the limit by
+**891**. The prompt template grew by **1,146 UTF-8 bytes**, matching the
+difference between those bounds if the serialized transcript is unchanged;
+the transcript from the later run was not compared. These are byte-based
+upper bounds plus the output reserve, not actual model token counts.
+
+Resource samples were collected every second. Peak GPU use was **4,635 MiB
+of 6,141 MiB**, host memory **10,285 MiB**, and swap **5,536 MiB** from a
+**5,013 MiB** baseline. No GPU error or OOM occurred; swap remained elevated.
+The run generated unreviewed drafts and does not establish semantic
+completeness or general hardware capacity.
+
+The focused minutes tests passed **34 tests**; the default suite passed **301
+tests and skipped 31** in **15.02 seconds**. Ruff, `mypy app`, and whitespace
+checks passed.

@@ -10,14 +10,14 @@ extraction-token counts, elapsed times and sampled GPU/host/container memory.
 The minutes snapshot now exposes extraction metrics for completed real
 generations.
 
-The first approved real run did **not** complete the checkpoint. The English
-recording transcribed, but the minutes extractor refused the full transcript
-before model inference because it exceeded the measured context budget. The
-Italian and diagnostic recordings were not reached. No generated draft,
-runtime extraction-token counts, quality comparison or resource report was
-produced. Slice 3.7 remains incomplete.
+The latest full run generated minutes for all three recordings at the current
+26,112-token context, but failed its semantic-quality check: the known-ASR-error
+case classified the Friday results review as both a decision and a follow-up
+action. Reference review also found substantial omissions in the English and
+Italian minutes. Slice 3.7 remains incomplete; the full run and its limitations
+are recorded below.
 
-## Observed blocker
+## Initial context-budget blocker (historical)
 
 The English checkpoint is 297.305 seconds long. The conservative total context
 estimate—the prompt upper bound plus reserved generation tokens—was
@@ -37,13 +37,12 @@ the current extraction constraints and questions to revisit when resuming 3.7.
 See [minutes retrieval options](../architecture/minutes-retrieval-options.md) for exploratory
 chunking and RAG tradeoffs; these do not change the current fail-fast decision.
 
-## Validation
+## Initial implementation validation (historical)
 
 - Focused minutes, API, browser-asset and quality-test gating checks: **29
   passed, 1 skipped**.
 - Opt-in Chromium browser flow: **10 passed** in 18.25 seconds.
-- Default suite: **271 passed, 31 skipped** in 14.47 seconds, with the
-  existing Starlette/AnyIO deprecation warning.
+- Default suite: **271 passed, 31 skipped** in 14.47 seconds.
 - Ruff, formatting, mypy, lockfile, whitespace, JavaScript syntax and Compose
   configuration checks passed.
 - Real offline Docker/GPU quality run: **failed** after 322.69 seconds at the
@@ -71,7 +70,7 @@ error occurred. This confirms a complete response for the English fixture but
 does not score its semantic quality. The Italian and known-ASR-error cases
 were not run with the new settings, and slice 3.7 remains incomplete.
 
-## English MP3 checkpoint follow-up
+## Historical English MP3 checkpoint follow-up
 
 The English `english-checkpoint` case now submits `meeting-en.mp3`; the
 resource harness reads its duration through PyAV and sends it with the MP3
@@ -85,8 +84,48 @@ and minutes generation **120.283 seconds**. Sampled GPU use peaked at **4,710
 MiB** during minutes generation and **2,294 MiB** during transcription, out of
 **6,141 MiB** total; no GPU error occurred. This confirms a complete response
 for this MP3 fixture, not semantic quality or a general context-capacity
-limit. The Italian and known-ASR-error cases remain untested with the current
-settings, so slice 3.7 remains incomplete.
+limit. The Italian and known-ASR-error cases remain untested with the settings
+used for this historical run.
+
+## Full three-case audio-to-minutes evaluation (2026-11-25)
+
+Command:
+
+```sh
+MEETSCRIBE_MINUTES_QUALITY_TESTS=1 uv run --locked python -m pytest -q -s \
+  test/integration/test_minutes_quality.py
+```
+
+The run generated and exported all three drafts at a 26,112-token context, then
+failed **1 integration test** in **230.05 seconds** on the known-ASR-error
+decision/action classification. Extraction metrics and reference assessment:
+
+| Case | Transcription / minutes | Prompt bound | Runtime prompt / generated | Reference-based assessment |
+|---|---:|---:|---:|---|
+| English MP3, 297.305 s | 53.869 / 91.425 s | 11,345 | 3,100 / 776 | Captured the 14 April demo and €2,400 budget, but omitted several specified follow-ups and the decision to defer speaker labels; the transcript rendered `Elena` as `Elina` twice. |
+| Italian, 73.318 s | 29.680 / 17.120 s | 4,839 | 1,238 / 375 | Captured the release decision and two tasks, but left both named owners null, omitted the demo date/budget, and treated the 27 May meeting as an action item. |
+| Known ASR error, 20.183 s | 22.100 / 9.070 s | 3,505 | 764 / 178 | Kept the results-review action with `deadline_text: "on Friday"` and no inferred date, but duplicated it in `decisions`. |
+
+The English actions did not include Anna's checkpoint verification and error
+logging, the team's audio-after-pauses inspection, or the commitment to
+document recording authorization. Marco's memory-measurement task had no
+`owner_name`, despite being explicitly assigned in the transcript. The Italian
+action descriptions named Marco and Anna, but their structured owners were
+null; its generated action list also turned a scheduled meeting into a task.
+The known-error transcript itself contained `Friday` and `Elena`, and it did
+not invent action items for Elena taking notes or Marco describing current work.
+
+The prompt and JSON-schema guidance were strengthened to separate decisions
+from follow-up tasks, but the local model still emitted the duplicated
+decision. The evaluation sampled resources every second: peak GPU use was
+**4,635 MiB of 6,141 MiB**, peak host memory **10,285 MiB**, and peak swap
+**5,536 MiB** versus a **5,013 MiB** baseline. No GPU error or out-of-memory
+failure occurred; the swap use was elevated. The generated outputs are
+unreviewed drafts, not verified minutes or a broad hardware-capacity guarantee.
+The focused minutes tests passed **34 tests**; the default suite passed **301
+tests and skipped 31** in **15.02 seconds**. Ruff, `mypy app`, and whitespace
+checks passed. The full opt-in audio-to-minutes test remains failed on the
+semantic-quality assertion above.
 
 ## Main implementation files
 

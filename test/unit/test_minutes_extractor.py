@@ -260,6 +260,27 @@ def test_prompt_treats_recorded_instructions_as_json_data() -> None:
     assert decoded_segments[0]["text"] == hostile_sounding_text
 
 
+def test_prompt_distinguishes_decisions_and_follow_up_actions() -> None:
+    prompt, _ = build_minutes_prompt(
+        _transcript("Anna will review the results on Friday.")
+    )
+
+    assert (
+        "A status report, target, proposal, or schedule is not by itself a decision."
+        in prompt
+    )
+    assert (
+        "Classify decisions and follow-up tasks into mutually exclusive categories."
+        in prompt
+    )
+    assert 'belongs only in action_items, even if phrased as "we will"' in prompt
+    assert '"We will review the results on Friday" is only an action.' in prompt
+    assert '"The project is on schedule" is a status, not a decision' in prompt
+    assert "a future-tense verb alone is not enough" in prompt
+    assert "a nearby name or current role is not enough" in prompt
+    assert '"review the results on Friday" has deadline_text "on Friday"' in prompt
+
+
 def test_italian_unicode_is_included_in_the_prompt_byte_bound() -> None:
     transcript = _transcript("È necessario aggiornare il piano.", language="it")
     prompt, _ = build_minutes_prompt(transcript)
