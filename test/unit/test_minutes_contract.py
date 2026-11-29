@@ -70,6 +70,16 @@ def test_minutes_response_schema_requires_all_top_level_fields() -> None:
         MinutesDraft.model_validate_json(json.dumps(response))
 
 
+def test_minutes_schema_separates_decisions_from_follow_up_tasks() -> None:
+    decision_description = MinutesDecision.model_fields["text"].description
+    action_description = MinutesActionItem.model_fields["description"].description
+
+    assert decision_description is not None
+    assert action_description is not None
+    assert "follow-up task belongs only in action_items" in decision_description
+    assert "Future work belongs only here, not in decisions" in action_description
+
+
 def test_minutes_response_schema_rejects_extra_fields() -> None:
     response = {
         "summary": "A concise summary.",

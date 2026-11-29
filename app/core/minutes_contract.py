@@ -22,14 +22,25 @@ class MinutesTopic(_StrictModel):
 
 
 class MinutesDecision(_StrictModel):
-    text: str = Field(description="A decision that was actually made.")
+    text: str = Field(
+        description=(
+            "An explicit choice or policy adopted, approved, rejected, or selected "
+            "in the meeting. Exclude status reports and future task commitments; "
+            "a follow-up task belongs only in action_items."
+        )
+    )
     source_segment_ids: tuple[str, ...] = Field(
         description="IDs of source segments supporting this decision."
     )
 
 
 class MinutesActionItem(_StrictModel):
-    description: str = Field(description="The task explicitly agreed in the meeting.")
+    description: str = Field(
+        description=(
+            "A specific follow-up task agreed in the meeting. Future work belongs "
+            "only here, not in decisions; omit current or in-meeting activities."
+        )
+    )
     owner_name: str | None = Field(
         description="An explicitly named owner, or null when not specified."
     )
