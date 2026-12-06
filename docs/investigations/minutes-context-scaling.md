@@ -1,10 +1,47 @@
 # Minutes context scaling and limitations
 
-This note records current context-budget and scaling evidence for the minutes
-workflow. Expand it when resuming slice 3.7's context investigation. It is not
-a capacity guarantee or approval to change the current fail-fast behavior.
+This note records the active bounded summary pipeline and historical
+single-request measurements. Neither synthetic summary evaluation nor older
+audio runs establish three-hour audio-to-export capacity.
 
-## Current extraction path
+## Current long-transcript path
+
+The extractor first tries the complete transcript when its fully rendered
+request fits. Otherwise, it plans consecutive whole-segment windows using the
+integrity-pinned Qwen tokenizer, global segment IDs and a 10% source-token
+overlap target. Each window has a fresh prompt, a 2,048-token output ceiling
+and complete source citations. An output-length stop triggers bounded
+subdivision; an unprocessable segment fails clearly.
+
+Window facts and summaries are held temporarily in memory. Exact repeated
+facts with shared overlap evidence are merged deterministically. A bounded
+4,096-token reconciliation request sees candidate facts, their cited source
+segments and window summaries; it returns duplicate/supersession groups, not
+the final narrative. The application preserves ungrouped facts, derives merged
+citations and conservatively merges high-confidence repeated actions and
+same-current-date decisions even when model groups overlap. Topics that
+substantially restate a cited decision or action are removed. A separate
+512-token request writes the concise narrative from the reconciled facts.
+Conflicting owners, deadlines and decisions remain separate. Each request's
+rendered-prompt token count must match Ollama's runtime count. Model weights
+are reused within the summary stage, then explicitly unloaded and verified.
+
+Coverage accounting confirms each source segment was processed as new source
+exactly once; it is not a guarantee of semantic recall. Reconciliation is not
+hierarchical: if the candidate set and evidence exceed the final context
+budget, the operation fails rather than returning incomplete minutes. Temporary
+state is not persisted across restart.
+
+The opt-in synthetic three-hour test runs only minutes extraction over a
+90-segment fixture. Its measured window count, quality result, output and
+runtime are recorded in [test status](../status/test-status.md) and the
+[optimization report](summary-model-optimization.md). It does not exercise
+audio upload, ASR, diarization or export.
+
+The following describes the **historical** one-request implementation used
+for earlier measurements; it is not the current over-budget path.
+
+## Historical extraction path
 
 ASR and diarization produce attributed transcript segments. The extractor
 serializes **every segment** as JSON with its ID, timestamps, speaker ID and
@@ -12,13 +49,12 @@ text, then sends the complete transcript in one request. It does not truncate
 or chunk the transcript. The output schema constrains the response fields; it
 does not hide input segments. JSON formatting adds some prompt overhead.
 
-The current context budget is **26,112 tokens**, with a maximum of **4,096
-generated tokens** and a **128-token** chat-template reserve. The preflight
-prompt bound is its UTF-8 byte length plus the template reserve; that bound and
-the generation reserve must fit within 26,112. This is a conservative estimate,
-not tokenizer output. The full Pydantic response schema is sent separately as
-Ollama's structured-output format. The 10-minute AMI run that passed at this
-setting reported a 21,761-token prompt upper bound plus 4,096 reserved output
+That historical path used a **26,112-token** context, a maximum of **4,096
+generated tokens** and a **128-token** chat-template reserve. Its preflight
+prompt bound was UTF-8 byte length plus the template reserve; that bound and
+the generation reserve had to fit within 26,112. This was a conservative
+estimate, not tokenizer output. The 10-minute AMI run that passed at this
+setting reported a 21,761-unit prompt upper bound plus 4,096 reserved output
 tokens, for a conservative total of 25,857.
 
 If the bound exceeds the context size, extraction fails before model
@@ -29,11 +65,12 @@ segment-dropping fallback is produced.
 
 The context window covers the prompt and generated response, not just
 transcript text. Instructions, the output-shape example and serialized segment
-metadata use context too. `num_predict=1024` reserves bounded room for a
-complete minutes response; if the model stops early or reaches its generation
-limit, the extractor rejects the result rather than exporting partial JSON.
-The full transcript must fit, so the app does not silently drop early or late
-segments to make a request pass.
+metadata use context too. The current pipeline reserves 2,048 generated
+tokens per extraction window, 4,096 for reconciliation and 512 for the final
+narrative; it rejects length-stopped responses rather than exporting partial
+JSON. Full-transcript inference remains available only when the complete
+request fits. Otherwise, the window planner preserves source coverage instead
+of silently dropping early or late segments.
 
 The limit also bounds inference cost. With other settings fixed, a larger
 context generally needs a larger KV cache, increasing GPU or host memory use
@@ -108,7 +145,8 @@ bound was **21,761 prompt tokens + 4,096 output tokens = 25,857**, leaving
 this run checked capacity and completion, not semantic minutes quality.
 Sampled GPU use peaked at **4,630 MiB** from the same **42 MiB** baseline.
 
-These runs do not establish a fixed maximum meeting duration. Transcript token
+These historical runs do not establish a fixed maximum meeting duration.
+Transcript token
 count varies with language, speaking rate, vocabulary and transcript content;
 segment metadata and prompt instructions also consume budget. A successful
 upload or transcription therefore does not guarantee that minutes extraction
@@ -117,18 +155,19 @@ limit. The 58-minute AMI transcript required a 108,378-token conservative
 bound, already above the model's tested context on this hardware. A
 straight-line extrapolation of the two AMI bounds to three hours is roughly
 339,000–433,000 tokens, above Qwen3 4B's advertised 262,144-token context and
-not a hardware-safe estimate. The current 26,112-token setting fits the tested
-10-minute AMI recording only; it does not provide three-hour minutes support.
-Coverage-preserving chunk-and-merge or another multi-pass strategy remains
-necessary to pursue that goal.
+not a hardware-safe estimate. The historical single-request path fit the
+tested 10-minute AMI recording only. The current multi-window summary path has
+been exercised with synthetic text, but no three-hour audio-to-export run has
+been demonstrated.
 
 ## Other failure points
 
 - **Transcript quality:** The extractor receives ASR text and speaker
   attribution as produced. It cannot recover omitted or misrecognized speech.
-  Segments remain separate in the prompt, so context can span segment IDs, but
-  awkward boundaries or attribution errors can make relationships harder to
-  interpret. Known ASR failures remain documented in
+  Adjacent turns from one voice are grouped in prompt blocks while global
+  segment IDs remain available for citations. Awkward boundaries or
+  attribution errors can still make relationships harder to interpret. Known
+  ASR failures remain documented in
   [test status](../status/test-status.md).
 - **Model reasoning:** If the full transcript fits, the LLM can still miss a
   long-distance reference, contradiction or later correction. The prompt asks
@@ -143,19 +182,26 @@ necessary to pursue that goal.
   solely to MeetScribe and do not predict memory use for longer recordings;
   see the [GPU handoff report](../reports/sprint-3-slice-3.2.md).
 
-## Follow-up for slice 3.7
+## Current conclusion and remaining limits
 
-Continue the context investigation with the Italian and known-ASR-error cases,
-and assess the generated English minutes against their references. The English
-MP3 run supplies real prompt/generation counts and sampled resource data, but
-not a quality result or a context-capacity guarantee. Record any duration
-observations as test-specific, not as universal minute limits. Keep fail-fast
-behavior for over-budget transcripts; do not silently truncate or chunk them.
+The summary-only synthetic stress test is the current evidence for the
+windowed extraction path; its exact output and quality checks are reported in
+the [test status](../status/test-status.md) and
+[optimization report](summary-model-optimization.md). It says nothing about
+ASR, speaker diarization, upload duration, full-pipeline runtime or export at
+three hours. The old three-hour/10 GB upload ceiling is not a processing
+guarantee.
+
+The final reconciliation is one bounded request, not a hierarchy; very large
+candidate sets can still exceed context. Coverage cannot prove semantic
+recall, and human review is still necessary. Any duration or throughput
+observation must remain specific to its fixture and environment.
 
 For audio storage and processing-capacity estimates, see
 [storage and scaling](../architecture/storage-and-scaling.md).
 
-Exploratory chunking, conventional RAG and GraphRAG options—with tradeoffs and
-a proposed evaluation sequence—are documented in
-[minutes retrieval options](../architecture/minutes-retrieval-options.md). No strategy has
-been selected or implemented.
+The tradeoffs of chunking, conventional RAG and GraphRAG are documented in
+[minutes retrieval options](../architecture/minutes-retrieval-options.md).
+Bounded windows are selected for the present implementation; persistent
+retrieval, embeddings and GraphRAG remain out of scope unless measured
+cross-window omissions justify them.

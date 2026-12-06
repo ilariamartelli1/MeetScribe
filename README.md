@@ -116,7 +116,47 @@ docker compose down
 
 GPU mode requires a working host NVIDIA driver and NVIDIA Container Toolkit configured for Docker. GPU visibility and the health endpoint were verified in the container on the development host with an NVIDIA GeForce RTX 4050 Laptop GPU. GPU visibility alone does not prove CUDA inference works.
 
-Both configurations publish the app on `127.0.0.1:8000`, not a LAN interface. Set `MEETSCRIBE_PORT` in the shell before starting Compose to choose a different host port, and use that port in the health-check URL. To run the opt-in CPU container smoke test (which builds an image and creates and removes an isolated Compose project):
+CLion provides two configurations for the same app and Ollama services:
+
+| Configuration | Compose/build behavior | App code behavior | Use |
+|---|---|---|---|
+| **MeetScribe Dev** | `compose.dev.yaml`; starts with `--no-build` | Copies the mounted `./app` source into a private container directory at startup; no auto-reload; dependencies still come from the image | Everyday development without rebuilding; restart the app deliberately to load edits |
+| **MeetScribe App** | `compose.yaml`; starts with `--build` | App code is baked into the image; no working-tree source mount or reload | Check the packaged, production-like app image |
+
+The equivalent manual command for **MeetScribe Dev** is:
+
+```sh
+docker compose -f compose.dev.yaml up -d --no-build app ollama
+```
+
+**MeetScribe Dev** needs an existing app image. Build it on first use and after
+changing dependencies or the image definition (for example, `pyproject.toml`,
+`uv.lock` or `Dockerfile`):
+
+```sh
+docker compose -f compose.dev.yaml build app
+```
+
+The host source is mounted read-only only as the input to this startup copy;
+the running app imports the private copy and does not watch host edits. After
+changing Python files, restart the app to copy and load the new source:
+
+```sh
+docker compose -f compose.dev.yaml restart app
+```
+
+Wait until any active transcription is finished before restarting: a deliberate
+restart still stops in-progress jobs. Keep **MeetScribe App** to verify the app
+as packaged in its image; that is production-like in this respect, though it is
+still a local development configuration, not a complete production deployment.
+The two configurations manage the same Compose project, so use them one at a
+time.
+
+The CPU, regular GPU and dev configurations publish the app on
+`127.0.0.1:8000`, not a LAN interface. Set `MEETSCRIBE_PORT` in the shell
+before starting Compose to choose a different host port, and use that port in
+the health-check URL. To run the opt-in CPU container smoke test (which builds
+an image and creates and removes an isolated Compose project):
 
 ```sh
 MEETSCRIBE_DOCKER_TESTS=1 uv run --locked python -m pytest -q test/integration/test_docker.py
@@ -151,6 +191,17 @@ docker compose --profile summary \
   -f compose.yaml -f compose.ollama-provision.yaml exec ollama ollama list
 docker compose --profile summary \
   -f compose.yaml -f compose.ollama-provision.yaml down
+```
+
+The summary pipeline also needs the tokenizer artifact pinned in
+[`summary_tokenizer.toml`](app/model_manifests/summary_tokenizer.toml). Download
+only that file at its pinned revision; the app verifies its SHA-256 before use:
+
+```sh
+HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 \
+  uv run --locked hf download Qwen/Qwen3-4B tokenizer.json \
+  --revision 1cfa9a7208912126459214e8b04321603b3df60c \
+  --local-dir models/qwen3-4b-tokenizer
 ```
 
 Start the app and private model service with:
@@ -224,9 +275,10 @@ full test 203.09 seconds.
 Sampled GPU use peaked at 4,710 MiB of 6,141 MiB, with no GPU error. This
 verifies a complete draft for this fixture, not semantic minutes quality or
 the configured three-hour/10 GB upload capacity. The Italian and known-ASR-error
-cases were not included, so slice 3.7 remains incomplete. Over-budget transcripts still fail
-without truncation or partial drafts. This is not an ASR/minutes-accuracy
-threshold or a VM-capacity test; see [minutes context
+cases were not included, so slice 3.7 remains incomplete. The long-summary
+window path is implemented; the separate synthetic three-hour summary check
+below does not exercise audio, ASR or diarization. This is not an
+ASR/minutes-accuracy threshold or a VM-capacity test; see [minutes context
 scaling and limitations](docs/investigations/minutes-context-scaling.md) for current evidence
 and known limits, and [minutes retrieval options](docs/architecture/minutes-retrieval-options.md)
 for exploratory chunking and RAG tradeoffs.
@@ -239,6 +291,31 @@ does not evaluate meeting-summary accuracy. When all cases complete, the
 audio-to-minutes test reports generated output for manual comparison; it does
 not automatically assess factual correctness or measure human correction time.
 
+For a summary-only stress check using a synthetic three-hour transcript (no
+audio, ASR or diarization), run:
+
+```sh
+MEETSCRIBE_MINUTES_WINDOW_QUALITY_TESTS=1 PYTHONPATH=. \
+  uv run --locked pytest -q -s test/integration/test_minutes_window_quality.py
+```
+
+The latest run on **2026-12-06** passed with a synthetic 90-segment,
+three-hour transcript (20,207 words): two extraction windows, four model
+requests, 30,183 prompt tokens, 1,784 generated tokens and 141.86 seconds
+inside the test process (147.75 seconds for the Docker test). It retained the
+June 10 → June 17 correction and two separately owned/deadlined tasks, with no
+duplicate final items. This is summary-only evidence; it does not demonstrate
+three-hour audio upload, decoding, ASR, diarization or export. See the
+[test status](docs/status/test-status.md#synthetic-three-hour-summary-evaluation-2026-12-06)
+and [full findings and outputs](docs/investigations/summary-model-optimization.md#three-hour-summary-evaluation).
+
+This offline test uses the existing `meetscribe-app:latest` image, locally
+provisioned Qwen3 model and pinned tokenizer artifact. It prints each window
+summary and the reconciled minutes, then checks a changed launch date, two
+separate owned/deadlined tasks, an embedded instruction attack, duplicate
+items, citations and source coverage. Passing this synthetic fixture does not
+establish real-meeting accuracy or three-hour audio-to-export capacity.
+
 Provision both the transcription and Community-1 models as described below
 before starting a job. To use the minutes workflow, start the GPU app and
 Ollama profile with
@@ -246,12 +323,16 @@ Ollama profile with
 optional profile, the browser provides transcription only. Open
 `http://127.0.0.1:8000/` in a browser. Select a mono or stereo WAV or MP3 (up
 to three hours and 10 GB), choose its language, and, with the summary profile
-running, create a draft summary. Minutes generation requires the complete
-transcript to fit the configured 26,112-token context and 4,096-token output
-budget; an over-budget transcript fails without a partial draft, even when its
-audio upload is within the current limit. This context was tested on one
-10-minute AMI recording and does not guarantee minutes for three-hour audio;
-see [context-scaling results](docs/investigations/minutes-context-scaling.md).
+running, create a draft summary. The configured context is 26,112 tokens with
+up to 4,096 tokens for final reconciliation and 2,048 per extraction window.
+The extractor counts the rendered prompt with its pinned tokenizer, plans
+whole-segment windows with a 10% source-token overlap target, tracks complete
+coverage and fails rather than returning partial minutes. Reconciliation
+checks candidate coverage and derives final citations from their source facts.
+The synthetic stress test above exercises only summary extraction; it does not
+show that three-hour audio can pass ASR, diarization and export on this setup.
+See [context-scaling results](docs/investigations/minutes-context-scaling.md)
+and the [optimization report](docs/investigations/summary-model-optimization.md).
 Edit the summary, topics, decisions and action items, then save before marking
 the current revision reviewed or downloading TXT/JSON exports. TXT contains
 only minutes; JSON v1 includes the source transcript segments and speaker IDs.

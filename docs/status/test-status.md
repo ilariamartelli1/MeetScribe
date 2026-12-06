@@ -1,23 +1,26 @@
 # Test status
 
-Observed results, not a live dashboard. Latest full minutes evaluation and
-default-suite run: **2026-11-25**; ES2010a failure reported **2026-11-26**.
-Results are specific to their models, fixtures and environment. Synthetic tests
-do not establish real-meeting accuracy or hardware capacity.
+Observed results, not a live dashboard. The latest default suite ran
+**2026-11-30** and the latest long-summary evaluation ran **2026-12-06**; the
+earlier audio-to-minutes evaluation and ES2010a failure are dated below.
+Results are specific to their models, fixtures and environment. Synthetic
+transcript tests do not establish real-meeting accuracy or three-hour
+audio-pipeline capacity.
 
 ## Latest results
 
 | Check | Result | Time | Scope / limitation |
 |---|---|---:|---|
-| Default suite | **301 passed, 31 skipped** | 15.02 s | Opt-in integration tests skipped. |
-| Focused minutes tests | **34 passed** | 0.13 s | Unit-level checks; not real-model quality. |
-| [Three-case minutes quality](#full-three-case-minutes-quality-evaluation-2026-11-25) | **FAIL** | 230.05 s | All drafts generated; known-error decision/action assertion failed. |
+| Default suite | **316 passed, 32 skipped** | 14.66 s | Opt-in integration tests skipped. |
+| Focused minutes tests | **35 passed** | 0.13 s | Unit-level checks; not real-model quality. |
+| [Synthetic three-hour summary](#synthetic-three-hour-summary-evaluation-2026-12-06) | **PASS** | 147.75 s | Real Qwen3 inference over synthetic transcript text; no audio/ASR/diarization. |
+| [Three-case audio-to-minutes quality](#full-three-case-minutes-quality-evaluation-2026-11-25) | **FAIL** | 230.05 s | Historical run; all drafts generated, but known-error decision/action assertion failed. |
 | Real-model ASR and speaker batch, full large-v3 | **8 passed, 1 XFAIL** | 201.74 s | Four checkpoint recordings met WER ≤ 3%, zero-deletion and selected-negation gates; repeated-sentence omission remains XFAIL. |
 | Browser, fake inference | Updated direct-download case **PASS** | 4.88 s | Full browser configuration last ran earlier: 10 passed with the previous separate-page case. |
 | Ollama smoke | **PASS**, 26,112-token context | 59.65 s | 75% GPU / 25% CPU model placement; not a minutes-quality test. |
 | GPU handoff | **PASS** | 86.73 s | One offline synthetic run; [resource details](../reports/sprint-3-slice-3.2.md). |
 
-Ruff, `mypy app`, and whitespace checks passed in the latest minutes worktree.
+Ruff check/format, `mypy`, and `git diff --check` passed on 2026-11-30.
 See [historical snapshot](../reports/test-status-2026-11-25.md) for run commands,
 older checks, individual cases and caveats.
 
@@ -44,6 +47,62 @@ Prompt/schema guidance did not fix the duplicated decision. These are individual
 outputs, not evidence of reliable improvements across meetings. Full findings
 and prompt bounds: [slice 3.7 report](../reports/sprint-3-slice-3.7.md).
 
+## Synthetic three-hour summary evaluation (2026-11-30)
+
+The opt-in [`test_minutes_window_quality.py`](../../test/integration/test_minutes_window_quality.py)
+ran the pinned Qwen3-4B Q4_K_M model against a synthetic three-hour English
+transcript (90 two-minute segments, 20,207 words). It completed two
+token-budgeted extraction windows, duplicate reconciliation and final summary
+generation.
+
+| Metric | Result |
+|---|---:|
+| Test result / duration | **1 passed**, 142.53 s (136.42 s inside the model test process) |
+| Requests | 2 extraction windows + reconciliation + final narrative |
+| Prompt / generated tokens, aggregate | 30,183 / 1,784 |
+| Window 1 | Context `segment-1..segment-84`; new coverage `segment-1..segment-84`; 23,742 / 916 tokens |
+| Window 2 | Context `segment-76..segment-90`; new coverage `segment-85..segment-90`; 4,459 / 459 tokens |
+| Quality checks | Corrected June 10 → June 17; two separate owners/deadlines; injection ignored; citations and coverage valid; no final duplicate tasks/dates |
+
+This evaluates transcript summarization only. The fixture is synthetic and
+repeats status text to stress windowing; it does not exercise audio upload,
+decoding, ASR, speaker diarization or exports, and does not establish
+real-meeting recall or three-hour audio capacity. The window summaries and
+manually reviewed final output are recorded in the
+[optimization report](../investigations/summary-model-optimization.md#three-hour-summary-evaluation).
+
+## Synthetic three-hour summary evaluation (2026-12-06)
+
+The opt-in [`test_minutes_window_quality.py`](../../test/integration/test_minutes_window_quality.py)
+ran the pinned Qwen3-4B Q4_K_M model against the same synthetic three-hour
+English transcript (90 two-minute segments, 20,207 words). It completed two
+token-budgeted extraction windows, duplicate reconciliation and final summary
+generation.
+
+| Metric | Result |
+|---|---:|
+| Test result / duration | **1 passed**, 147.75 s (141.86 s inside the model test process) |
+| Requests | 2 extraction windows + reconciliation + final narrative |
+| Prompt / generated tokens, aggregate | 30,183 / 1,784 |
+| New-source coverage | All 90 segments, exactly once |
+| Quality checks | All 24 fixture-specific checks passed |
+| Layer placement | **100% GPU** at 26,112 context (`ollama ps` during inference) |
+| Runtime flags | Q8_0 K/V cache and Flash Attention on |
+
+During active generation, sampled GPU use was 4,737–4,739 MiB, with
+98–100% utilization and temperatures of 58–65 C. The Ollama container used
+about 3.28 GiB RAM; host-available memory was about 5.6 GiB, with 0.75 GiB
+swap in use. These are point samples, not measured peaks. The model was fully
+GPU-resident for this run, unlike the earlier partial-offload smoke result;
+the runs were not a controlled comparison.
+
+This evaluates transcript summarization only. The fixture is synthetic and
+repeats status text to stress windowing; it does not exercise audio upload,
+decoding, ASR, speaker diarization or exports, and does not establish
+real-meeting recall or three-hour audio capacity. The window summaries and
+manually reviewed final output are recorded in the
+[optimization report](../investigations/summary-model-optimization.md#three-hour-summary-evaluation).
+
 ## Context capacity
 
 | Recording / run | Context limit | Conservative total bound | Result |
@@ -56,8 +115,9 @@ The expanded prompt template grew by **1,146 UTF-8 bytes**, matching the
 difference between ES2010a bounds if serialized transcripts were unchanged;
 the later transcript was not compared. Bounds use prompt bytes plus reserves,
 not actual model token counts. The configured context itself did not increase.
-No chunking or partial draft is used; upload limits do not guarantee minutes
-fit. See [context scaling](../investigations/minutes-context-scaling.md).
+Those historical runs used no chunking or partial draft; upload limits still do
+not guarantee minutes fit or complete. See
+[context scaling](../investigations/minutes-context-scaling.md).
 
 ## ASR model comparison
 
@@ -94,7 +154,7 @@ pytest targets. Shared fixture times are not total configuration runtimes.
 | Integration - GPU - ASR Checkpoint WER (long) | Historical PASS, 60.07 s | [`test_checkpoint_wer.py`](../../test/integration/test_checkpoint_wer.py) |
 | Integration - GPU - ASR Feasibility | Historical PASS, 8.04 s | [`test_asr_gpu_feasibility.py`](../../test/integration/test_asr_gpu_feasibility.py) |
 | Integration - GPU - ASR Quiet Negations | Historical PASS, 5.18 s | [`test_asr_adapter.py`](../../test/integration/test_asr_adapter.py) |
-| Integration - GPU - ASR Synthetic Accuracy | Historical PASS, 5.16 s | [`test_asr_accuracy.py`](../../test/integration/test_asr_accuracy.py) |
+imcomp| Integration - GPU - ASR Synthetic Accuracy | Historical PASS, 5.16 s | [`test_asr_accuracy.py`](../../test/integration/test_asr_accuracy.py) |
 | Integration - GPU - ASR Worker | Historical PASS, 5.06 s | [`test_transcription_jobs.py`](../../test/integration/test_transcription_jobs.py) |
 | Integration - GPU - ASR and Diarization Feasibility | Historical PASS, 30.28 s | [`test_diarization_feasibility.py`](../../test/integration/test_diarization_feasibility.py) |
 | Integration - GPU - Community-1 Adapter | Historical PASS, 14.32 s | [`test_diarization_adapter.py`](../../test/integration/test_diarization_adapter.py) |

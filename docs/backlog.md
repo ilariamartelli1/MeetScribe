@@ -17,7 +17,18 @@ or approve its implementation.
 
 ## Items
 
-No independent enhancement ideas have been recorded here yet.
+### ENH-001 — Test prompt-injection resistance
+
+- Status: idea
+- Goal: Evaluate whether instructions embedded in untrusted transcript content
+  can influence minutes generation or reconciliation.
+- Acceptance criteria: Add representative adversarial transcript cases for
+  single-window and multi-window processing; check that injected instructions
+  are not followed, legitimate meeting content remains supported by citations,
+  and results are reported without claiming complete injection protection.
+- Depends on: none
+- Notes / references: Existing prompt-construction tests check how untrusted
+  text is represented; model-behavior evaluation is a separate concern.
 
 ## Entry template
 
