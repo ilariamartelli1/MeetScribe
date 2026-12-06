@@ -92,9 +92,84 @@ def test_generate_uses_pinned_model_disables_retention_and_waits_for_unload() ->
         "stream": True,
         "keep_alive": 0,
         "think": False,
+        "truncate": False,
         "options": {"num_ctx": 4096, "num_predict": 32, "temperature": 0},
         "format": "json",
     }
+
+
+def test_generation_session_renders_and_generates_then_explicitly_unloads() -> None:
+    generation_payloads: list[dict[str, object]] = []
+    unload_requests = 0
+    ps_requests = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal unload_requests, ps_requests
+        if request.url.path == "/api/tags":
+            return _tags(request)
+        if request.url.path == "/api/generate":
+            payload = json.loads(request.content)
+            generation_payloads.append(payload)
+            if payload.get("_debug_render_only") is True:
+                prompt = payload.get("prompt")
+                if not isinstance(prompt, str):
+                    raise AssertionError("Prompt should be a string.")
+                return httpx.Response(
+                    200,
+                    json={
+                        "_debug_info": {
+                            "rendered_template": (
+                                "<|im_start|>user\n" + prompt + "<|im_end|>"
+                            )
+                        }
+                    },
+                    request=request,
+                )
+            if payload.get("keep_alive") == 0:
+                unload_requests += 1
+                return httpx.Response(200, json={"done": True}, request=request)
+            return httpx.Response(200, content=_generation(), request=request)
+        if request.url.path == "/api/ps":
+            ps_requests += 1
+            return httpx.Response(200, json={"models": []}, request=request)
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    gate = InferenceGate()
+    client = OllamaClient(
+        gate,
+        transport=httpx.MockTransport(handle),
+        poll_interval_seconds=0.001,
+    )
+
+    async def run() -> None:
+        async with client.session(keep_alive="5m") as session:
+            rendered = await session.render_prompt(
+                "Prompt body",
+                num_ctx=4096,
+                num_predict=64,
+                response_format={"type": "object"},
+            )
+            result = await session.generate(
+                "Prompt body",
+                num_ctx=4096,
+                num_predict=64,
+                response_format={"type": "object"},
+            )
+            assert rendered.endswith("Prompt body<|im_end|>")
+            assert result.prompt_tokens == 12
+        assert unload_requests == 1
+        assert ps_requests == 1
+        assert gate.try_acquire()
+        gate.release()
+        await client.aclose()
+
+    asyncio.run(run())
+    assert generation_payloads[0]["_debug_render_only"] is True
+    assert generation_payloads[0]["truncate"] is False
+    assert generation_payloads[0]["keep_alive"] == "5m"
+    assert generation_payloads[1]["truncate"] is False
+    assert generation_payloads[1]["stream"] is True
+    assert generation_payloads[1]["keep_alive"] == "5m"
 
 
 @pytest.mark.parametrize(

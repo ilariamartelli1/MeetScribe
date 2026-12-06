@@ -3,8 +3,9 @@ import json
 import math
 import tomllib
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Final
+from typing import AsyncIterator, Final
 
 import httpx
 
@@ -110,49 +111,44 @@ class OllamaClient:
         if not math.isfinite(temperature) or temperature < 0:
             raise ValueError("Ollama temperature must be finite and non-negative.")
 
+        async with self.session(keep_alive=0) as session:
+            return await session.generate(
+                prompt,
+                num_ctx=num_ctx,
+                num_predict=num_predict,
+                temperature=temperature,
+                response_format=response_format,
+                on_text=on_text,
+            )
+
+    @asynccontextmanager
+    async def session(
+        self, *, keep_alive: str | int = "5m"
+    ) -> AsyncIterator["OllamaGenerationSession"]:
+        if self._closed:
+            raise OllamaClientError("The Ollama client is closed.")
+        if not (
+            (type(keep_alive) is int and keep_alive == 0)
+            or (isinstance(keep_alive, str) and keep_alive.strip())
+        ):
+            raise ValueError("Ollama session keep-alive must be zero or a duration.")
+
         await self._acquire_gate()
-        request_started = False
-        model_released = False
+        session = OllamaGenerationSession(self, keep_alive)
         try:
             await self._verify_model()
-            payload: dict[str, object] = {
-                "model": MODEL_NAME,
-                "prompt": prompt,
-                "stream": True,
-                "keep_alive": 0,
-                "think": False,
-                "options": {
-                    "num_ctx": num_ctx,
-                    "num_predict": num_predict,
-                    "temperature": temperature,
-                },
-            }
-            if response_format is not None:
-                payload["format"] = response_format
-
-            request_started = True
-            try:
-                async with self._client.stream(
-                    "POST", "/api/generate", json=payload
-                ) as response:
-                    response.raise_for_status()
-                    result = await self._read_generation(response, on_text)
-            finally:
-                if request_started and not model_released:
-                    try:
-                        await self._wait_for_release_shielded()
-                    except asyncio.CancelledError:
-                        model_released = True
-                        raise
-                    else:
-                        model_released = True
-            return result
+            yield session
         finally:
-            if request_started and not model_released:
-                self._inference_gate.mark_unavailable(
-                    "Ollama model release could not be verified."
-                )
-            self._inference_gate.release()
+            try:
+                await self._close_session_shielded(session)
+            except (OllamaClientError, httpx.HTTPError, asyncio.CancelledError):
+                if session.model_touched and not session.model_released:
+                    self._inference_gate.mark_unavailable(
+                        "Ollama model release could not be verified."
+                    )
+                raise
+            finally:
+                self._inference_gate.release()
 
     async def aclose(self) -> None:
         if not self._closed:
@@ -236,8 +232,11 @@ class OllamaClient:
             "".join(text_parts), done_reason, prompt_tokens, generated_tokens
         )
 
-    async def _wait_for_release_shielded(self) -> None:
-        cleanup = asyncio.create_task(self._wait_until_unloaded())
+    async def _close_session_shielded(self, session: "OllamaGenerationSession") -> None:
+        if not session.model_touched:
+            session.model_released = True
+            return
+        cleanup = asyncio.create_task(self._close_session(session))
         cancellation: asyncio.CancelledError | None = None
         while not cleanup.done():
             try:
@@ -246,14 +245,22 @@ class OllamaClient:
                 if cancellation is None:
                     cancellation = exc
         if cleanup.cancelled():
-            raise OllamaModelReleaseError(
-                "Ollama model release verification was cancelled."
-            )
+            raise OllamaModelReleaseError("Ollama model release cleanup was cancelled.")
         cleanup_error = cleanup.exception()
         if cleanup_error is not None:
             raise cleanup_error
         if cancellation is not None:
             raise cancellation
+
+    async def _close_session(self, session: "OllamaGenerationSession") -> None:
+        if session.keep_alive != 0:
+            response = await self._client.post(
+                "/api/generate",
+                json={"model": MODEL_NAME, "keep_alive": 0},
+            )
+            response.raise_for_status()
+        await self._wait_until_unloaded()
+        session.model_released = True
 
     async def _wait_until_unloaded(self) -> None:
         deadline = asyncio.get_running_loop().time() + self._unload_timeout
@@ -310,3 +317,99 @@ class OllamaClient:
         if isinstance(value, int) and not isinstance(value, bool):
             return value
         return None
+
+
+class OllamaGenerationSession:
+    def __init__(self, client: OllamaClient, keep_alive: str | int) -> None:
+        self._client = client
+        self.keep_alive = keep_alive
+        self.model_touched = False
+        self.model_released = False
+
+    async def render_prompt(
+        self,
+        prompt: str,
+        *,
+        num_ctx: int,
+        num_predict: int,
+        response_format: dict[str, object] | None = None,
+    ) -> str:
+        if self.model_released:
+            raise OllamaClientError("The Ollama generation session has ended.")
+        if not prompt.strip():
+            raise ValueError("A non-empty prompt is required.")
+        if num_ctx < 1 or num_predict < 1:
+            raise ValueError("Ollama context and output limits must be positive.")
+
+        payload: dict[str, object] = {
+            "model": MODEL_NAME,
+            "prompt": prompt,
+            "stream": False,
+            "keep_alive": self.keep_alive,
+            "think": False,
+            "truncate": False,
+            "_debug_render_only": True,
+            "options": {"num_ctx": num_ctx, "num_predict": num_predict},
+        }
+        if response_format is not None:
+            payload["format"] = response_format
+
+        self.model_touched = True
+        response = await self._client._client.post("/api/generate", json=payload)
+        response.raise_for_status()
+        result = self._client._response_object(response, "rendered prompt")
+        if result.get("error"):
+            raise OllamaClientError("Ollama could not render the prompt.")
+        debug_info = result.get("_debug_info")
+        if not isinstance(debug_info, dict):
+            raise OllamaProtocolError(
+                "The pinned Ollama runtime returned no rendered prompt."
+            )
+        rendered = debug_info.get("rendered_template")
+        if not isinstance(rendered, str) or not rendered:
+            raise OllamaProtocolError(
+                "The pinned Ollama runtime returned an invalid rendered prompt."
+            )
+        return rendered
+
+    async def generate(
+        self,
+        prompt: str,
+        *,
+        num_ctx: int,
+        num_predict: int,
+        temperature: float = 0,
+        response_format: str | dict[str, object] | None = None,
+        on_text: Callable[[str], None] | None = None,
+    ) -> OllamaGenerationResult:
+        if self.model_released:
+            raise OllamaClientError("The Ollama generation session has ended.")
+        if not prompt.strip():
+            raise ValueError("A non-empty prompt is required.")
+        if num_ctx < 1 or num_predict < 1:
+            raise ValueError("Ollama context and output limits must be positive.")
+        if not math.isfinite(temperature) or temperature < 0:
+            raise ValueError("Ollama temperature must be finite and non-negative.")
+
+        payload: dict[str, object] = {
+            "model": MODEL_NAME,
+            "prompt": prompt,
+            "stream": True,
+            "keep_alive": self.keep_alive,
+            "think": False,
+            "truncate": False,
+            "options": {
+                "num_ctx": num_ctx,
+                "num_predict": num_predict,
+                "temperature": temperature,
+            },
+        }
+        if response_format is not None:
+            payload["format"] = response_format
+
+        self.model_touched = True
+        async with self._client._client.stream(
+            "POST", "/api/generate", json=payload
+        ) as response:
+            response.raise_for_status()
+            return await self._client._read_generation(response, on_text)
