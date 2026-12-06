@@ -1,0 +1,6 @@
+services:
+  app:
+    image: meetscribe-app:latest
+    volumes: !override
+      - ./app:/app/app:ro
+      - ./models:/app/models:ro
