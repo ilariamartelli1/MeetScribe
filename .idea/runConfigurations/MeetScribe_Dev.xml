@@ -1,0 +1,17 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="MeetScribe Dev" type="docker-deploy" factoryName="docker-compose.yml" server-name="Docker">
+    <deployment type="docker-compose.yml">
+      <settings>
+        <option name="commandLineOptions" value="--no-build" />
+        <option name="services">
+          <list>
+            <option value="app" />
+            <option value="ollama" />
+          </list>
+        </option>
+        <option name="sourceFilePath" value="compose.dev.yaml" />
+      </settings>
+    </deployment>
+    <method v="2" />
+  </configuration>
+</component>

@@ -3,11 +3,12 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from app.container_start import check_device, main
+from app.container_start import check_device, copy_development_source, main
 
 
 def test_cpu_mode_does_not_run_gpu_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,13 +62,87 @@ def test_invalid_device_is_rejected(device: str) -> None:
 def test_main_starts_server_in_cpu_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     execvp = Mock()
     monkeypatch.setenv("MEETSCRIBE_DEVICE", "cpu")
+    monkeypatch.delenv("MEETSCRIBE_DEV_SOURCE_DIR", raising=False)
     monkeypatch.setattr("os.execvp", execvp)
 
     main()
 
     execvp.assert_called_once_with(
         "uvicorn",
-        ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"],
+        [
+            "uvicorn",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8000",
+            "app.main:app",
+        ],
+    )
+
+
+def test_copy_development_source_uses_private_import_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source-app"
+    source.mkdir()
+    (source / "__init__.py").write_text("", encoding="utf-8")
+    (source / "main.py").write_text("value = 1\n", encoding="utf-8")
+    pycache = source / "__pycache__"
+    pycache.mkdir()
+    (pycache / "main.cpython-312.pyc").write_bytes(b"old bytecode")
+    import_root = tmp_path / "copied"
+    import_root.mkdir()
+    monkeypatch.setenv("MEETSCRIBE_DEV_SOURCE_DIR", str(source))
+    monkeypatch.setattr(
+        "app.container_start.tempfile.mkdtemp",
+        Mock(return_value=str(import_root)),
+    )
+
+    copied_root = copy_development_source()
+
+    assert copied_root == import_root
+    assert (import_root / "app" / "main.py").read_text(
+        encoding="utf-8"
+    ) == "value = 1\n"
+    assert not (import_root / "app" / "__pycache__").exists()
+
+
+def test_copy_development_source_rejects_missing_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MEETSCRIBE_DEV_SOURCE_DIR", str(tmp_path / "missing"))
+
+    with pytest.raises(ValueError, match="existing app source directory"):
+        copy_development_source()
+
+
+def test_main_points_uvicorn_at_copied_development_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    execvp = Mock()
+    import_root = tmp_path / "copied"
+    import_root.mkdir()
+    monkeypatch.setenv("MEETSCRIBE_DEVICE", "cpu")
+    monkeypatch.setenv("MEETSCRIBE_DEV_SOURCE_DIR", str(tmp_path / "source"))
+    monkeypatch.setattr(
+        "app.container_start.copy_development_source", Mock(return_value=import_root)
+    )
+    monkeypatch.setattr("os.execvp", execvp)
+
+    main()
+
+    execvp.assert_called_once_with(
+        "uvicorn",
+        [
+            "uvicorn",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8000",
+            "--app-dir",
+            str(import_root),
+            "app.main:app",
+        ],
     )
 
 

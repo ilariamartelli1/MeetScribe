@@ -1,0 +1,27 @@
+services:
+  app:
+    extends:
+      file: compose.yaml
+      service: app
+    environment:
+      MEETSCRIBE_DEV_SOURCE_DIR: /workspace/app
+    entrypoint:
+      - python
+    command:
+      - -c
+      - |
+        import sys
+        sys.path.insert(0, "/workspace")
+        from app.container_start import main
+        main()
+    volumes: !override
+      - ./models:/app/models:ro
+      - ./app:/workspace/app:ro
+  ollama:
+    extends:
+      file: compose.yaml
+      service: ollama
+
+networks:
+  inference:
+    internal: true

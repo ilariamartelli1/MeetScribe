@@ -35,5 +35,8 @@ dist/
 *.onnx
 
 # IDE settings
-.idea/
+.idea/*
+!.idea/runConfigurations/
+.idea/runConfigurations/*
+!.idea/runConfigurations/MeetScribe_Dev.xml
 .vscode/
