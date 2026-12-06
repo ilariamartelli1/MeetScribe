@@ -103,6 +103,9 @@ def test_minutes_api_edit_review_and_exports_are_revision_bound(
             "prompt_token_upper_bound": 256,
             "prompt_tokens": 128,
             "generated_tokens": 64,
+            "request_count": 1,
+            "total_prompt_tokens": None,
+            "total_generated_tokens": None,
         }
 
         edited_minutes = snapshot.json()["minutes"]

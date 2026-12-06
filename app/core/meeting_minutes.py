@@ -45,6 +45,9 @@ class MinutesExtractionMetrics:
     prompt_token_upper_bound: int
     prompt_tokens: int
     generated_tokens: int
+    request_count: int = 1
+    total_prompt_tokens: int | None = None
+    total_generated_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -502,6 +505,9 @@ class MeetingMinutesCoordinator:
                             result.prompt_token_upper_bound,
                             result.prompt_tokens,
                             result.generated_tokens,
+                            result.request_count,
+                            result.total_prompt_tokens,
+                            result.total_generated_tokens,
                         )
                         current.reviewed_revision = None
                         current.evidence_checked = True
@@ -522,6 +528,9 @@ class MeetingMinutesCoordinator:
                         result.prompt_token_upper_bound,
                         result.prompt_tokens,
                         result.generated_tokens,
+                        result.request_count,
+                        result.total_prompt_tokens,
+                        result.total_generated_tokens,
                     )
                     current.evidence_checked = True
                 current.finished_at = self._clock()
