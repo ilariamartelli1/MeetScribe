@@ -192,11 +192,19 @@ another GPU job.
 
 ## Three-hour summary evaluation
 
-On 2026-12-06, the real Qwen3-4B Q4_K_M model processed a synthetic
-three-hour English transcript: 90 two-minute segments and 20,207 words. The
-fixture repeats workstream status text to stress windowing; it is not
-representative meeting dialogue and does not exercise audio upload, ASR,
-diarization or export.
+On 2026-12-06, the real Qwen3-4B Q4_K_M model processed a programmatically
+generated synthetic English transcript—not an audio file. The fixture builder
+[`_synthetic_transcript()`](../../test/src/minutes_window_quality_smoke.py)
+creates 90 two-minute segments (20,207 words); no three-hour audio file was
+used. Of the 20,207 words, 20,088 (99.4%) are repeated filler: 86 segments
+each repeat one of two hard-coded status templates 18 times, selected by
+segment-index parity. The remaining 119 words are four scripted
+non-filler passages, including meeting facts, a date correction and an
+embedded instruction. This deliberately repetitive fixture stress-tests
+windowing and token volume; it is not representative meeting dialogue or
+evidence of real-meeting summary quality. The test exercises summary
+generation only: it does not exercise audio upload, decoding, ASR, diarization
+or export.
 
 | Measurement | Result |
 |---|---:|
