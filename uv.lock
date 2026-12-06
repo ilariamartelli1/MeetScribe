@@ -883,6 +883,7 @@ dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
     { name = "python-multipart" },
+    { name = "tokenizers" },
     { name = "uvicorn" },
 ]
 
@@ -916,6 +917,7 @@ requires-dist = [
     { name = "httpx", specifier = "==0.28.1" },
     { name = "pydantic", specifier = "==2.14.3" },
     { name = "python-multipart", specifier = "==0.0.32" },
+    { name = "tokenizers", specifier = "==0.23.3" },
     { name = "uvicorn", specifier = "==0.34.3" },
 ]
 
