@@ -25,5 +25,9 @@ response_format = "json"
 [extraction]
 context_size = 26112
 max_generated_tokens = 4096
-chat_template_reserve_tokens = 128
+window_max_generated_tokens = 2048
+window_overlap_percent = 10
+summary_output_tokens = 512
+tokenizer_safety_margin_tokens = 128
+session_keep_alive = "5m"
 temperature = 0.0
