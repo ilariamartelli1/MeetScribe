@@ -30,6 +30,32 @@ or approve its implementation.
 - Notes / references: Existing prompt-construction tests check how untrusted
   text is represented; model-behavior evaluation is a separate concern.
 
+### ENH-002 — Video input support
+
+- Status: idea
+- Goal: Accept MP4 and other appropriate video formats, extract only the audio,
+  and process it through the existing MeetScribe workflow.
+- Acceptance criteria: Support MP4 and other formats selected during refinement;
+  extract audio without processing video frames and pass it to the existing
+  audio workflow. Keep the supported format set and file-size limits unresolved
+  until the item is selected.
+- Depends on: none
+- Notes / references: Supported formats and file-size limits remain open
+  product and implementation decisions.
+
+### ENH-003 — Architecture diagrams
+
+- Status: idea
+- Goal: Document MeetScribe's architecture in contributor-maintainable Mermaid
+  diagrams.
+- Acceptance criteria: Create diagrams for the high-level MeetScribe flow,
+  Python module interactions (including jobs and workers), and Docker/uv
+  structure. Verify each diagram against the implemented code and configuration.
+- Depends on: none
+- Notes / references: A job-lifecycle/state-transition diagram covering
+  transcription and minutes jobs, cancellation, and result retention may also
+  materially help contributors; assess it when designing the diagrams.
+
 ## Entry template
 
 Copy this template when adding an idea. Assign a stable `ENH-NNN` ID.
