@@ -146,6 +146,16 @@ def test_first_person_pronouns_are_not_named_owners(pronoun: str) -> None:
         )
 
 
+@pytest.mark.parametrize("owner", ["Voice 1", "Voice-1", "voice-1"])
+def test_anonymous_voice_label_variants_are_not_named_owners(owner: str) -> None:
+    transcript = _transcript("I will send the updated plan.")
+
+    with pytest.raises(MinutesEvidenceError, match="anonymous voice IDs"):
+        validate_minutes_evidence(
+            _minutes(_action(owner_name=owner)), transcript_segments_v1(transcript)
+        )
+
+
 def test_named_nonparticipant_is_not_assigned_from_an_unrelated_mention() -> None:
     transcript = _transcript(
         "Alice is attending the next meeting.",

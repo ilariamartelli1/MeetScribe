@@ -29,6 +29,21 @@ class MinutesCompletenessError(ValueError):
 class MinutesEvidenceError(ValueError):
     """The minutes refer to unsupported transcript evidence."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        validation_code: str | None = None,
+        item_index: int | None = None,
+        owner_name: str | None = None,
+        cited_segment_ids: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.validation_code = validation_code
+        self.item_index = item_index
+        self.owner_name = owner_name
+        self.cited_segment_ids = cited_segment_ids
+
 
 class InvalidTranscriptEvidenceError(ValueError):
     """The transcript and speaker attributions cannot form an export contract."""
@@ -108,6 +123,7 @@ def validate_minutes_citations(
             index,
             action_item.source_segment_ids,
             segment_by_id,
+            owner_name=action_item.owner_name,
         )
 
 
@@ -130,40 +146,50 @@ def validate_minutes_evidence(
 
         if item.owner_name is not None:
             owner_name = item.owner_name.strip()
-            normalized_name = owner_name.casefold().strip(" \t.,:;!?")
-            if normalized_name in {
-                "i",
-                "we",
-                "me",
-                "us",
-                "myself",
-                "ourselves",
-                "io",
-                "noi",
-                "ci",
-            }:
+            owner_name_issue = owner_name_invalid_reason(owner_name)
+            if owner_name_issue == "pronoun":
                 raise MinutesEvidenceError(
-                    f"Action item {index} must not use a pronoun as owner_name."
+                    f"Action item {index} must not use a pronoun as owner_name.",
+                    validation_code="invalid_owner_name",
+                    item_index=index,
+                    owner_name=owner_name,
+                    cited_segment_ids=item.source_segment_ids,
                 )
-            if re.fullmatch(r"voice\s+\d+", normalized_name):
+            if owner_name_issue == "anonymous_voice":
                 raise MinutesEvidenceError(
                     f"Action item {index} must keep anonymous voice IDs separate "
-                    "from owner_name."
+                    "from owner_name.",
+                    validation_code="invalid_owner_name",
+                    item_index=index,
+                    owner_name=owner_name,
+                    cited_segment_ids=item.source_segment_ids,
                 )
-            if normalized_name in {"unknown", "unspecified", "not specified"}:
+            if owner_name_issue == "unspecified":
                 raise MinutesEvidenceError(
-                    f"Action item {index} must use null for an unspecified owner."
+                    f"Action item {index} must use null for an unspecified owner.",
+                    validation_code="invalid_owner_name",
+                    item_index=index,
+                    owner_name=owner_name,
+                    cited_segment_ids=item.source_segment_ids,
                 )
-            if not _contains_name(cited_text, owner_name):
+            if not owner_name_in_text(cited_text, owner_name):
                 raise MinutesEvidenceError(
                     f"Action item {index} owner_name is not supported by its cited "
-                    "transcript segments."
+                    "transcript segments.",
+                    validation_code="unsupported_owner_name",
+                    item_index=index,
+                    owner_name=owner_name,
+                    cited_segment_ids=item.source_segment_ids,
                 )
 
         if item.owner_speaker_id is not None:
             if item.owner_speaker_id not in available_speaker_ids:
                 raise MinutesEvidenceError(
-                    f"Action item {index} contains an unknown owner_speaker_id."
+                    f"Action item {index} contains an unknown owner_speaker_id.",
+                    validation_code="unsupported_owner_speaker_id",
+                    item_index=index,
+                    owner_name=item.owner_name,
+                    cited_segment_ids=item.source_segment_ids,
                 )
             if not any(
                 segment.speaker_id == item.owner_speaker_id
@@ -171,14 +197,22 @@ def validate_minutes_evidence(
             ):
                 raise MinutesEvidenceError(
                     f"Action item {index} owner_speaker_id is not present in its "
-                    "cited transcript segments."
+                    "cited transcript segments.",
+                    validation_code="unsupported_owner_speaker_id",
+                    item_index=index,
+                    owner_name=item.owner_name,
+                    cited_segment_ids=item.source_segment_ids,
                 )
 
         if item.deadline_text is not None:
-            if _normalize_text(item.deadline_text) not in _normalize_text(cited_text):
+            if not deadline_text_in_text(cited_text, item.deadline_text):
                 raise MinutesEvidenceError(
                     f"Action item {index} deadline_text is not present in its cited "
-                    "transcript segments."
+                    "transcript segments.",
+                    validation_code="unsupported_deadline_text",
+                    item_index=index,
+                    owner_name=item.owner_name,
+                    cited_segment_ids=item.source_segment_ids,
                 )
 
 
@@ -188,13 +222,21 @@ def validate_minutes_dates(minutes: MinutesDraft) -> None:
             continue
         if item.deadline_text is None:
             raise MinutesEvidenceError(
-                f"Action item {index} cannot have deadline_date without deadline_text."
+                f"Action item {index} cannot have deadline_date without deadline_text.",
+                validation_code="unsupported_deadline_date",
+                item_index=index,
+                owner_name=item.owner_name,
+                cited_segment_ids=item.source_segment_ids,
             )
         explicit_date = _explicit_absolute_date(item.deadline_text)
         if explicit_date is None or explicit_date != item.deadline_date:
             raise MinutesEvidenceError(
                 f"Action item {index} deadline_date is not an unambiguous "
-                "absolute date in its deadline_text."
+                "absolute date in its deadline_text.",
+                validation_code="unsupported_deadline_date",
+                item_index=index,
+                owner_name=item.owner_name,
+                cited_segment_ids=item.source_segment_ids,
             )
 
 
@@ -291,11 +333,36 @@ def build_meeting_export_v1(
     )
 
 
-def _contains_name(text: str, name: str) -> bool:
+def owner_name_in_text(text: str, name: str) -> bool:
     normalized_text = text.casefold()
     normalized_name = name.casefold().strip()
     pattern = rf"(?<!\w){re.escape(normalized_name)}(?!\w)"
     return re.search(pattern, normalized_text) is not None
+
+
+def owner_name_invalid_reason(name: str) -> str | None:
+    normalized_name = name.casefold().strip(" \t.,:;!?")
+    if normalized_name in {
+        "i",
+        "we",
+        "me",
+        "us",
+        "myself",
+        "ourselves",
+        "io",
+        "noi",
+        "ci",
+    }:
+        return "pronoun"
+    if re.fullmatch(r"voice(?:\s+|-)\d+", normalized_name):
+        return "anonymous_voice"
+    if normalized_name in {"unknown", "unspecified", "not specified"}:
+        return "unspecified"
+    return None
+
+
+def deadline_text_in_text(text: str, deadline_text: str) -> bool:
+    return _normalize_text(deadline_text) in _normalize_text(text)
 
 
 def _validate_citation_ids(
@@ -303,6 +370,8 @@ def _validate_citation_ids(
     index: int,
     source_segment_ids: tuple[str, ...],
     segment_by_id: dict[str, TranscriptSegmentV1],
+    *,
+    owner_name: str | None = None,
 ) -> None:
     unsupported = [
         segment_id
@@ -312,7 +381,11 @@ def _validate_citation_ids(
     if unsupported:
         raise MinutesEvidenceError(
             f"Minutes {kind} {index} cites unknown transcript segment "
-            f"{unsupported[0]!r}."
+            f"{unsupported[0]!r}.",
+            validation_code="unsupported_citation_id",
+            item_index=index,
+            owner_name=owner_name,
+            cited_segment_ids=source_segment_ids,
         )
 
 
