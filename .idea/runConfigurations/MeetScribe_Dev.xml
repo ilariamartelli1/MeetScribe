@@ -9,7 +9,12 @@
             <option value="ollama" />
           </list>
         </option>
-        <option name="sourceFilePath" value="compose.dev.yaml" />
+        <option name="sourceFilePath" value="compose.yaml" />
+        <option name="secondarySourceFiles">
+          <list>
+            <option value="compose.dev.yaml" />
+          </list>
+        </option>
       </settings>
     </deployment>
     <method v="2" />

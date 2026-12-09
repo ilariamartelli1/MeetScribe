@@ -1,8 +1,5 @@
 services:
   app:
-    extends:
-      file: compose.yaml
-      service: app
     environment:
       MEETSCRIBE_DEV_SOURCE_DIR: /workspace/app
     entrypoint:
@@ -17,11 +14,3 @@ services:
     volumes: !override
       - ./models:/app/models:ro
       - ./app:/workspace/app:ro
-  ollama:
-    extends:
-      file: compose.yaml
-      service: ollama
-
-networks:
-  inference:
-    internal: true

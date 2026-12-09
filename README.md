@@ -120,13 +120,13 @@ CLion provides two configurations for the same app and Ollama services:
 
 | Configuration | Compose/build behavior | App code behavior | Use |
 |---|---|---|---|
-| **MeetScribe Dev** | `compose.dev.yaml`; starts with `--no-build` | Copies the mounted `./app` source into a private container directory at startup; no auto-reload; dependencies still come from the image | Everyday development without rebuilding; restart the app deliberately to load edits |
+| **MeetScribe Dev** | `compose.yaml` followed by the `compose.dev.yaml` overlay; starts with `--no-build` | Copies the mounted `./app` source into a private container directory at startup; no auto-reload; dependencies still come from the image | Everyday development without rebuilding; restart the app deliberately to load edits |
 | **MeetScribe App** | `compose.yaml`; starts with `--build` | App code is baked into the image; no working-tree source mount or reload | Check the packaged, production-like app image |
 
 The equivalent manual command for **MeetScribe Dev** is:
 
 ```sh
-docker compose -f compose.dev.yaml up -d --no-build app ollama
+docker compose -f compose.yaml -f compose.dev.yaml up -d --no-build app ollama
 ```
 
 **MeetScribe Dev** needs an existing app image. Build it on first use and after
@@ -134,7 +134,7 @@ changing dependencies or the image definition (for example, `pyproject.toml`,
 `uv.lock` or `Dockerfile`):
 
 ```sh
-docker compose -f compose.dev.yaml build app
+docker compose -f compose.yaml -f compose.dev.yaml build app
 ```
 
 The host source is mounted read-only only as the input to this startup copy;
@@ -142,7 +142,7 @@ the running app imports the private copy and does not watch host edits. After
 changing Python files, restart the app to copy and load the new source:
 
 ```sh
-docker compose -f compose.dev.yaml restart app
+docker compose -f compose.yaml -f compose.dev.yaml restart app
 ```
 
 Wait until any active transcription is finished before restarting: a deliberate
