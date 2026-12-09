@@ -56,6 +56,20 @@ or approve its implementation.
   transcription and minutes jobs, cancellation, and result retention may also
   materially help contributors; assess it when designing the diagrams.
 
+### ENH-004 — Include input filename in export names
+
+- Status: idea
+- Goal: Make transcript and minutes downloads identifiable by the recording
+  they came from.
+- Acceptance criteria: Include the uploaded input filename in transcript and
+  minutes download names, for example
+  `MeetScribe-transcript-inputname.txt` and
+  `MeetScribe-minutes-inputname.txt`. Use a safe filename component and retain
+  the appropriate output extension.
+- Depends on: none
+- Notes / references: Apply consistently to the available transcript and
+  minutes export formats.
+
 ## Entry template
 
 Copy this template when adding an idea. Assign a stable `ENH-NNN` ID.
