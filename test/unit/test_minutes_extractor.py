@@ -7,9 +7,11 @@ import json
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 
+from app.core import minutes_extractor as minutes_extractor_module
 from app.core.asr_contract import Language, ModelProvenance, TranscriptSegment
 from app.core.diarization_contract import Diarization, DiarizationProvenance
 from app.core.minutes_contract import (
@@ -252,11 +254,9 @@ class FakeModelClient:
         error: RuntimeError | None = None,
         long_mode: bool = False,
         stop_first_at_length: bool = False,
-        repair_response: str | None = None,
         window_action_specs: tuple[tuple[str, str], ...] | None = None,
     ) -> None:
         self.response = response
-        self.repair_response = repair_response
         self.window_action_specs = window_action_specs
         self.window_action_index = 0
         self.prompt_count_offset = prompt_count_offset
@@ -323,16 +323,7 @@ class FakeModelClient:
                 max_output_tokens,
                 "length",
             )
-        if (
-            "Repair owner and deadline evidence for each listed action item only."
-            in prompt
-        ):
-            if self.repair_response is None:
-                raise AssertionError(
-                    "An action-item evidence repair response is required."
-                )
-            text = self.repair_response
-        elif "Candidate facts:\n" in prompt:
+        if "Candidate facts:\n" in prompt:
             text = _reconciliation_output(prompt)
         elif "Reconciled facts:\n" in prompt:
             text = json.dumps(
@@ -432,69 +423,43 @@ def test_extractor_counts_the_full_rendered_prompt_and_validates_final_json() ->
     ) == ("voice-1", "voice-2")
 
 
-def test_extractor_repairs_owner_citation_with_existing_supporting_segment() -> None:
+def test_extractor_adds_adjacent_owner_evidence_without_second_generation() -> None:
     transcript = _transcript(
-        "The team discussed the launch plan.",
-        "Maya will send the launch plan.",
+        "The marketing person Maya.",
+        "will send the launch plan.",
     )
     client = FakeModelClient(
-        _response(action_items=[_action("segment-1", "Maya", "Send the launch plan")]),
-        repair_response=json.dumps(
-            {
-                "repairs": [
-                    {
-                        "repair_id": "draft-1-action-1",
-                        "owner_name": "Maya",
-                        "deadline_text": None,
-                        "deadline_date": None,
-                        "source_segment_ids": ["segment-2"],
-                    }
-                ]
-            }
-        ),
+        _response(action_items=[_action("segment-2", "Maya", "Send the launch plan")])
     )
 
     result = asyncio.run(_extractor(client).extract(transcript))
 
     action_item = result.minutes.action_items[0]
     assert action_item.owner_name == "Maya"
-    assert action_item.source_segment_ids == ("segment-2",)
-    assert client.calls == result.request_count == 2
-    assert result.prompt_tokens == _token_count(client.prompts[-1])
+    assert action_item.source_segment_ids == ("segment-1", "segment-2")
+    assert client.calls == result.request_count == 1
+    assert result.prompt_tokens == _token_count(client.prompts[0])
     assert result.total_prompt_tokens == sum(
         _token_count(prompt) for prompt in client.prompts
     )
 
 
-def test_extractor_repairs_owner_and_deadline_citations_together() -> None:
+def test_extractor_adds_adjacent_owner_and_deadline_evidence_together() -> None:
     transcript = _transcript(
-        "The team discussed the launch plan.",
-        "Maya will send the launch plan.",
+        "The marketing person Maya.",
+        "will send the launch plan.",
         "The launch plan is due by Friday.",
     )
     client = FakeModelClient(
         _response(
             action_items=[
                 _action(
-                    "segment-1",
+                    "segment-2",
                     "Maya",
                     "Send the launch plan",
                     deadline_text="by Friday",
                 )
             ]
-        ),
-        repair_response=json.dumps(
-            {
-                "repairs": [
-                    {
-                        "repair_id": "draft-1-action-1",
-                        "owner_name": "Maya",
-                        "deadline_text": "by Friday",
-                        "deadline_date": None,
-                        "source_segment_ids": ["segment-2", "segment-3"],
-                    }
-                ]
-            }
         ),
     )
 
@@ -503,8 +468,12 @@ def test_extractor_repairs_owner_and_deadline_citations_together() -> None:
     action_item = result.minutes.action_items[0]
     assert action_item.owner_name == "Maya"
     assert action_item.deadline_text == "by Friday"
-    assert action_item.source_segment_ids == ("segment-2", "segment-3")
-    assert client.calls == result.request_count == 2
+    assert action_item.source_segment_ids == (
+        "segment-1",
+        "segment-2",
+        "segment-3",
+    )
+    assert client.calls == result.request_count == 1
 
 
 def test_extractor_clears_owner_when_no_transcript_segment_supports_name() -> None:
@@ -593,45 +562,37 @@ def test_extractor_clears_unsupported_deadline_date_but_keeps_supported_text() -
     assert client.calls == result.request_count == 1
 
 
-def test_extractor_fails_after_one_unsuccessful_owner_evidence_repair(
+def test_extractor_fails_when_owner_evidence_is_not_adjacent(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     transcript = _transcript(
         "The team discussed the launch plan.",
+        "The launch plan was confirmed.",
         "Maya will send the launch plan.",
     )
     client = FakeModelClient(
-        _response(action_items=[_action("segment-1", "Maya", "Send the launch plan")]),
-        repair_response=json.dumps(
-            {
-                "repairs": [
-                    {
-                        "repair_id": "draft-1-action-1",
-                        "owner_name": "Maya",
-                        "deadline_text": None,
-                        "deadline_date": None,
-                        "source_segment_ids": ["segment-1"],
-                    }
-                ]
-            }
-        ),
+        _response(action_items=[_action("segment-1", "Maya", "Send the launch plan")])
     )
 
     with pytest.raises(MinutesEvidenceError, match="owner_name"):
         asyncio.run(_extractor(client).extract(transcript))
 
-    assert client.calls == len(client.prompts) == 2
-    assert "validation_stage=full_transcript_after_repair" in caplog.text
+    assert client.calls == len(client.prompts) == 1
+    assert "validation_stage=full_transcript_after_neighbor_check" in caplog.text
     assert "validation_code=unsupported_owner_name" in caplog.text
     assert "owner_name='Maya'" in caplog.text
     assert "cited_segment_ids=('segment-1',)" in caplog.text
 
 
-def test_extractor_fails_after_one_unsuccessful_deadline_evidence_repair(
+def test_extractor_fails_when_deadline_evidence_is_not_adjacent(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     transcript_text = "PRIVATE DEADLINE SENTINEL: The plan is due by Friday."
-    transcript = _transcript("The team discussed the launch plan.", transcript_text)
+    transcript = _transcript(
+        "The team discussed the launch plan.",
+        "The schedule remains unchanged.",
+        transcript_text,
+    )
     client = FakeModelClient(
         _response(
             action_items=[
@@ -643,31 +604,51 @@ def test_extractor_fails_after_one_unsuccessful_deadline_evidence_repair(
                 )
             ]
         ),
-        repair_response=json.dumps(
-            {
-                "repairs": [
-                    {
-                        "repair_id": "draft-1-action-1",
-                        "owner_name": None,
-                        "deadline_text": "due by Friday",
-                        "deadline_date": None,
-                        "source_segment_ids": ["segment-1"],
-                    }
-                ]
-            }
-        ),
     )
 
     with pytest.raises(MinutesEvidenceError, match="deadline_text"):
         asyncio.run(_extractor(client).extract(transcript))
 
-    assert client.calls == len(client.prompts) == 2
-    assert "validation_stage=full_transcript_after_repair" in caplog.text
+    assert client.calls == len(client.prompts) == 1
+    assert "validation_stage=full_transcript_after_neighbor_check" in caplog.text
     assert "validation_code=unsupported_deadline_text" in caplog.text
     assert "owner_name=None" in caplog.text
     assert "cited_segment_ids=('segment-1',)" in caplog.text
     assert transcript_text not in caplog.text
     assert "due by Friday" not in caplog.text
+
+
+def test_extractor_writes_prompts_and_answers_on_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    debug_directory = tmp_path / "data" / "debug" / "minutes"
+    monkeypatch.setattr(
+        minutes_extractor_module,
+        "_MINUTES_DEBUG_DIRECTORY",
+        debug_directory,
+    )
+    transcript = _transcript(
+        "The team discussed the launch plan.",
+        "The launch plan was confirmed.",
+        "Maya will send the launch plan.",
+    )
+    client = FakeModelClient(
+        _response(action_items=[_action("segment-1", "Maya", "Send the launch plan")])
+    )
+    job_id = "a" * 32
+
+    with pytest.raises(MinutesEvidenceError, match="owner_name"):
+        asyncio.run(_extractor(client).extract(transcript, job_id=job_id))
+
+    artifact = debug_directory / f"{job_id}.json"
+    payload = json.loads(artifact.read_text(encoding="utf-8"))
+    assert payload["job_id"] == job_id
+    assert payload["error"]["type"] == "MinutesEvidenceError"
+    assert payload["interactions"][0]["prompt"] == client.prompts[0]
+    assert payload["interactions"][0]["answer"] == client.response
+    assert debug_directory.stat().st_mode & 0o777 == 0o700
+    assert artifact.stat().st_mode & 0o777 == 0o600
 
 
 def test_owner_evidence_diagnostics_exclude_transcript_text(
@@ -678,32 +659,18 @@ def test_owner_evidence_diagnostics_exclude_transcript_text(
         transcript_text,
         "Maya will send the launch plan.",
     )
-    repair_response = json.dumps(
-        {
-            "repairs": [
-                {
-                    "repair_id": "draft-1-action-1",
-                    "owner_name": "Maya",
-                    "deadline_text": None,
-                    "deadline_date": None,
-                    "source_segment_ids": ["segment-2"],
-                }
-            ]
-        }
-    )
     client = FakeModelClient(
-        _response(action_items=[_action("segment-1", "Maya", "Send the launch plan")]),
-        repair_response=repair_response,
+        _response(action_items=[_action("segment-1", "Maya", "Send the launch plan")])
     )
 
     asyncio.run(_extractor(client).extract(transcript))
 
+    assert client.calls == 1
     assert "validation_stage=full_transcript" in caplog.text
     assert "owner_name='Maya'" in caplog.text
     assert "cited_segment_ids=('segment-1',)" in caplog.text
     assert transcript_text not in caplog.text
     assert "Maya will send the launch plan." not in caplog.text
-    assert repair_response not in caplog.text
 
 
 def test_evidence_diagnostics_bound_untrusted_owner_and_citation_values(
@@ -887,7 +854,7 @@ def test_window_planner_can_disable_overlap() -> None:
     assert all(window.start_index == window.new_start_index for window in windows)
 
 
-def test_long_extraction_batches_action_item_repairs_across_windows() -> None:
+def test_long_extraction_adds_adjacent_owner_evidence_across_windows() -> None:
     segment_payload_size = 250
     texts = [f"Source {index}: " + "x" * segment_payload_size for index in range(30)]
     transcript = _transcript(*texts)
@@ -911,7 +878,6 @@ def test_long_extraction_batches_action_item_repairs_across_windows() -> None:
     assert len(windows) >= 2
 
     window_action_specs: list[tuple[str, str]] = []
-    repair_entries: list[dict[str, object]] = []
     expected_source_ids: list[tuple[str, str]] = []
     for window_index, window in enumerate(windows):
         source_start = window.new_start_index
@@ -929,37 +895,17 @@ def test_long_extraction_batches_action_item_repairs_across_windows() -> None:
         support_id = segments[source_start + 1].id
         window_action_specs.append((owner, description))
         expected_source_ids.append((citation_id, support_id))
-        repair_entries.append(
-            {
-                "repair_id": f"draft-{window_index + 1}-action-1",
-                "owner_name": owner,
-                "deadline_text": None,
-                "deadline_date": None,
-                "source_segment_ids": [citation_id, support_id],
-            }
-        )
 
     transcript = _transcript(*texts)
     client = FakeModelClient(
         _response(),
-        repair_response=json.dumps({"repairs": repair_entries}),
         window_action_specs=tuple(window_action_specs),
     )
 
     result = asyncio.run(_extractor(client, budget).extract(transcript))
 
-    repair_prompts = [
-        prompt
-        for prompt in client.prompts
-        if "Repair owner and deadline evidence for each listed action item only."
-        in prompt
-    ]
-    assert len(repair_prompts) == 1
-    assert all(
-        f'"repair_id": "draft-{index}-action-1"' in repair_prompts[0]
-        for index in range(1, len(windows) + 1)
-    )
-    assert result.request_count == client.calls == len(windows) + 3
+    assert all("Repair owner and deadline evidence" not in p for p in client.prompts)
+    assert result.request_count == client.calls == len(windows) + 2
     assert len(result.window_summaries) == len(windows)
     assert tuple(item.owner_name for item in result.minutes.action_items) == tuple(
         owner for owner, _description in window_action_specs
