@@ -182,7 +182,13 @@ def test_real_api_upload_summary_edit_review_and_direct_transcript_download(
         in page.locator(".notice").first.inner_text()
     )
     page.locator("#language").select_option("it")
-    select_sample(page)
+    page.locator("#audio").set_input_files(
+        {
+            "name": "réunion.wav",
+            "mimeType": "audio/wav",
+            "buffer": SAMPLE.read_bytes(),
+        }
+    )
     page.get_by_role("button", name="Create draft summary").click()
     page.get_by_text(
         "Draft summary ready. Review and edit it before sharing."
@@ -211,6 +217,7 @@ def test_real_api_upload_summary_edit_review_and_direct_transcript_download(
 
     with page.expect_download() as downloaded:
         page.get_by_role("button", name="Download TXT").click()
+    assert downloaded.value.suggested_filename == "MeetScribe-minutes-réunion.txt"
     saved = tmp_path / "minutes.txt"
     downloaded.value.save_as(saved)
     text = saved.read_text(encoding="utf-8")
@@ -221,6 +228,7 @@ def test_real_api_upload_summary_edit_review_and_direct_transcript_download(
 
     with page.expect_download() as downloaded:
         page.get_by_role("button", name="Download JSON").click()
+    assert downloaded.value.suggested_filename == "MeetScribe-minutes-réunion.json"
     saved = tmp_path / "minutes.json"
     downloaded.value.save_as(saved)
     export = json.loads(saved.read_text(encoding="utf-8"))
@@ -249,6 +257,7 @@ def test_real_api_upload_summary_edit_review_and_direct_transcript_download(
     assert UNTRUSTED not in page.locator("body").inner_text()
     with page.expect_download() as downloaded:
         page.get_by_role("button", name="Download transcript TXT").click()
+    assert downloaded.value.suggested_filename == "MeetScribe-transcript-réunion.txt"
     saved = tmp_path / "transcript.txt"
     downloaded.value.save_as(saved)
     transcript = saved.read_text(encoding="utf-8")

@@ -65,6 +65,7 @@ class UploadParser:
         self._field_data = bytearray()
         self._fields: dict[bytes, bytes] = {}
         self._file_format = ""
+        self._input_filename = ""
         self._complete = False
         try:
             self._parser = MultipartParser(
@@ -134,6 +135,7 @@ class UploadParser:
             if suffix not in (b"wav", b"mp3"):
                 raise UploadError("Only WAV and MP3 files are supported.")
             self._file_format = suffix.decode("ascii")
+            self._input_filename = filename.decode("utf-8", errors="replace")
         elif filename is not None:
             raise UploadError("Unexpected multipart file.", 400)
         self._field = field
@@ -166,7 +168,7 @@ class UploadParser:
         except MultipartParseError as exc:
             raise UploadError("Malformed multipart request.", 400) from exc
 
-    def finish(self) -> tuple[Path, Language, str | None, str]:
+    def finish(self) -> tuple[Path, Language, str | None, str, str]:
         self._parser.finalize()
         self._file.close()
         if not self._complete:
@@ -188,6 +190,7 @@ class UploadParser:
             language,
             confirmation.decode("ascii") if confirmation is not None else None,
             self._file_format,
+            self._input_filename,
         )
 
     def discard(self) -> None:

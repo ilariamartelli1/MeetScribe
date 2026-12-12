@@ -58,7 +58,7 @@ or approve its implementation.
 
 ### ENH-004 — Include input filename in export names
 
-- Status: idea
+- Status: done
 - Goal: Make transcript and minutes downloads identifiable by the recording
   they came from.
 - Acceptance criteria: Include the uploaded input filename in transcript and
@@ -67,7 +67,10 @@ or approve its implementation.
   `MeetScribe-minutes-inputname.txt`. Use a safe filename component and retain
   the appropriate output extension.
 - Depends on: none
-- Notes / references: Apply consistently to the available transcript and
+- Verification: Unit API tests and the browser flow verify transcript TXT,
+  minutes TXT, and minutes JSON filenames, including safe handling of input
+  paths. The browser uses the server-provided UTF-8 download name.
+- Notes / references: Applied consistently to the available transcript and
   minutes export formats.
 
 ## Entry template

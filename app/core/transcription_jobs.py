@@ -33,6 +33,7 @@ class JobSnapshot:
     state: JobState
     result: JobResult | None = None
     error: JobError | None = None
+    input_filename: str = ""
 
 
 @dataclass(frozen=True)
@@ -128,12 +129,17 @@ class TranscriptionCoordinator:
         audio_path: Path,
         language: Language = "en",
         *,
+        input_filename: str | None = None,
         replace_oldest_job_id: str | None = None,
         cleanup_audio: bool = False,
     ) -> str:
         try:
             return self._submit(
-                audio_path, language, replace_oldest_job_id, cleanup_audio
+                audio_path,
+                language,
+                input_filename if input_filename is not None else audio_path.name,
+                replace_oldest_job_id,
+                cleanup_audio,
             )
         except BaseException:
             if cleanup_audio:
@@ -147,6 +153,7 @@ class TranscriptionCoordinator:
         self,
         audio_path: Path,
         language: Language,
+        input_filename: str,
         replace_oldest_job_id: str | None,
         cleanup_audio: bool,
     ) -> str:
@@ -197,7 +204,9 @@ class TranscriptionCoordinator:
             sender.close()
             if cleanup_audio:
                 self._managed_audio = audio_path
-            self._records[job_id] = _Record(JobSnapshot(job_id, "running"))
+            self._records[job_id] = _Record(
+                JobSnapshot(job_id, "running", input_filename=input_filename)
+            )
             monitor = threading.Thread(
                 target=self._monitor, args=(job_id, process, receiver), daemon=True
             )
@@ -262,7 +271,9 @@ class TranscriptionCoordinator:
                 raise JobFinishedError(f"Job {job_id} has already finished.")
             if self._cancel_in_progress:
                 return record.snapshot
-            record.snapshot = JobSnapshot(job_id, "cancelling")
+            record.snapshot = JobSnapshot(
+                job_id, "cancelling", input_filename=record.snapshot.input_filename
+            )
             self._cancel_in_progress = True
 
         try:
@@ -409,6 +420,7 @@ class TranscriptionCoordinator:
                 logger.exception("Could not remove temporary audio.")
         with self._lock:
             if not self._closed:
+                input_filename = self._records[job_id].snapshot.input_filename
                 if cleanup_error is not None:
                     snapshot = JobSnapshot(
                         job_id,
@@ -416,13 +428,26 @@ class TranscriptionCoordinator:
                         error=JobError(
                             "AudioCleanupError", "Could not remove temporary audio."
                         ),
+                        input_filename=input_filename,
                     )
                 elif self._records[job_id].snapshot.state == "cancelling":
-                    snapshot = JobSnapshot(job_id, "cancelled")
+                    snapshot = JobSnapshot(
+                        job_id, "cancelled", input_filename=input_filename
+                    )
                 elif outcome.error is not None:
-                    snapshot = JobSnapshot(job_id, "failed", error=outcome.error)
+                    snapshot = JobSnapshot(
+                        job_id,
+                        "failed",
+                        error=outcome.error,
+                        input_filename=input_filename,
+                    )
                 elif isinstance(outcome.result, (Transcript, AttributedTranscript)):
-                    snapshot = JobSnapshot(job_id, "succeeded", result=outcome.result)
+                    snapshot = JobSnapshot(
+                        job_id,
+                        "succeeded",
+                        result=outcome.result,
+                        input_filename=input_filename,
+                    )
                 else:
                     snapshot = JobSnapshot(
                         job_id,
@@ -430,6 +455,7 @@ class TranscriptionCoordinator:
                         error=JobError(
                             "InvalidResult", "Worker returned no transcript."
                         ),
+                        input_filename=input_filename,
                     )
                 self._records[job_id] = _Record(snapshot, self._clock())
                 self._changed.notify_all()

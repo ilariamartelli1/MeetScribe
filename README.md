@@ -361,6 +361,9 @@ button downloads the unedited transcript as TXT without leaving the page or
 discarding unsaved summary edits; anonymous speaker labels may be incorrect and do not
 identify people. Cancel stops transcription or summary generation. If the
 16-result limit is reached, the page asks before replacing the oldest result.
+Download names use the input recording's basename without its audio extension,
+for example `MeetScribe-transcript-team-sync.txt`,
+`MeetScribe-minutes-team-sync.txt`, and `MeetScribe-minutes-team-sync.json`.
 Results are held temporarily in memory and are not restored on refresh or
 restart. **Retention edge to verify:** transcription and minutes each use a
 one-hour lifetime, but their clocks start at different completion times.

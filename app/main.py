@@ -2,12 +2,15 @@ import asyncio
 import json
 import logging
 import os
+import re
 import tempfile
+import unicodedata
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 from typing import ParamSpec, TypeVar
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -63,6 +66,36 @@ settings = Settings()
 logger = logging.getLogger(__name__)
 P = ParamSpec("P")
 T = TypeVar("T")
+
+
+def _safe_filename_component(filename: str) -> str:
+    basename = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    stem = basename.rsplit(".", 1)[0] if "." in basename else basename
+    normalized = unicodedata.normalize("NFC", stem)
+    component = "".join(
+        character if character.isalnum() or character in "._-" else "-"
+        for character in normalized
+    )
+    component = re.sub(r"-+", "-", component).strip(" .-_")
+    return component[:80].rstrip(" .-_") or "recording"
+
+
+def _attachment_content_disposition(
+    kind: str, input_filename: str, extension: str
+) -> str:
+    component = _safe_filename_component(input_filename)
+    filename = f"MeetScribe-{kind}-{component}.{extension}"
+    ascii_component = (
+        unicodedata.normalize("NFKD", component).encode("ascii", "ignore").decode()
+        or "recording"
+    )
+    fallback = f"MeetScribe-{kind}-{ascii_component}.{extension}"
+    return (
+        f'attachment; filename="{fallback}"; '
+        f"filename*=UTF-8''{quote(filename, safe='')}"
+    )
+
+
 WEB_DIR = Path(__file__).resolve().parent / "web"
 WEB_PATHS = {
     "/",
@@ -279,9 +312,13 @@ async def upload_job(request: Request) -> JSONResponse:
                     await run_until_finished(parser.write, chunk)
             if received != length:
                 raise UploadError("Content-Length does not match the request.", 400)
-            path, language, confirmation, audio_format = await run_until_finished(
-                parser.finish
-            )
+            (
+                path,
+                language,
+                confirmation,
+                audio_format,
+                input_filename,
+            ) = await run_until_finished(parser.finish)
             await run_until_finished(validate_audio, path, audio_format)
             active_coordinator: TranscriptionCoordinator = request.app.state.coordinator
             coordinator = active_coordinator
@@ -289,6 +326,7 @@ async def upload_job(request: Request) -> JSONResponse:
                 active_coordinator.submit,
                 path,
                 language,
+                input_filename=input_filename,
                 replace_oldest_job_id=confirmation,
                 cleanup_audio=True,
             )
@@ -395,6 +433,14 @@ def _get_attributed_transcript(
             detail="Speaker-aligned transcript is not available for this job.",
         )
     return snapshot.result
+
+
+def _get_input_filename(job_id: str, request: Request) -> str:
+    coordinator: TranscriptionCoordinator = request.app.state.coordinator
+    try:
+        return coordinator.get(job_id).input_filename
+    except JobNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 async def _retain_minutes_for_current_jobs(
@@ -531,6 +577,7 @@ async def review_minutes(
 
 @app.get(f"{settings.api_prefix}/jobs/{{job_id}}/minutes.txt")
 async def download_minutes_text(job_id: str, request: Request) -> Response:
+    input_filename = _get_input_filename(job_id, request)
     minutes_coordinator = await _retain_minutes_for_current_jobs(request)
     try:
         export = await minutes_coordinator.export(job_id)
@@ -542,13 +589,16 @@ async def download_minutes_text(job_id: str, request: Request) -> Response:
         render_minutes_text(export),
         media_type="text/plain; charset=utf-8",
         headers={
-            "Content-Disposition": 'attachment; filename="meetscribe-minutes.txt"'
+            "Content-Disposition": _attachment_content_disposition(
+                "minutes", input_filename, "txt"
+            )
         },
     )
 
 
 @app.get(f"{settings.api_prefix}/jobs/{{job_id}}/minutes.json")
 async def download_minutes_json(job_id: str, request: Request) -> Response:
+    input_filename = _get_input_filename(job_id, request)
     minutes_coordinator = await _retain_minutes_for_current_jobs(request)
     try:
         export = await minutes_coordinator.export(job_id)
@@ -560,7 +610,9 @@ async def download_minutes_json(job_id: str, request: Request) -> Response:
         export.model_dump_json(indent=2),
         media_type="application/json",
         headers={
-            "Content-Disposition": 'attachment; filename="meetscribe-minutes.json"'
+            "Content-Disposition": _attachment_content_disposition(
+                "minutes", input_filename, "json"
+            )
         },
     )
 
@@ -580,6 +632,8 @@ def download_transcript_text(job_id: str, request: Request) -> Response:
         render_transcript_text(snapshot.result),
         media_type="text/plain; charset=utf-8",
         headers={
-            "Content-Disposition": 'attachment; filename="meetscribe-transcript.txt"'
+            "Content-Disposition": _attachment_content_disposition(
+                "transcript", snapshot.input_filename, "txt"
+            )
         },
     )

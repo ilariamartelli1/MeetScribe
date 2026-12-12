@@ -15,6 +15,24 @@ if (!jobId || !/^[0-9a-f]{32}$/i.test(jobId)) {
   showError("No valid temporary job was selected.");
 }
 
+function responseFilename(response, fallbackFilename) {
+  const disposition = response.headers.get("content-disposition");
+  if (!disposition) return fallbackFilename;
+  const extended = /(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;]+)/i.exec(disposition);
+  if (extended) {
+    try {
+      return decodeURIComponent(extended[1].trim());
+    } catch (problem) {
+      if (problem instanceof URIError) {
+        throw new Error("The server returned an invalid download filename.");
+      }
+      throw problem;
+    }
+  }
+  const plain = /(?:^|;)\s*filename\s*=\s*"([^"]*)"/i.exec(disposition);
+  return plain?.[1] || fallbackFilename;
+}
+
 download.addEventListener("click", async () => {
   if (!jobId) return;
   download.disabled = true;
@@ -37,7 +55,7 @@ download.addEventListener("click", async () => {
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url;
-    link.download = "meetscribe-transcript.txt";
+    link.download = responseFilename(response, "meetscribe-transcript.txt");
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     status.textContent = "Transcript download started.";

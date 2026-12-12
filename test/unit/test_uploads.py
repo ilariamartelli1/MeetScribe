@@ -74,7 +74,7 @@ def test_upload_runs_job_and_removes_generated_audio(client: TestClient) -> None
     response = client.post(
         "/api/v1/jobs",
         headers=HEADERS,
-        files={"file": ("../../caller-name.wav", wav_bytes(), "audio/wav")},
+        files={"file": ("../../réunion.wav", wav_bytes(), "audio/wav")},
         data={"language": "it"},
     )
     assert response.status_code == 202
@@ -94,6 +94,14 @@ def test_upload_runs_job_and_removes_generated_audio(client: TestClient) -> None
     transcript = client.get(f"/api/v1/jobs/{job_id}/transcript.txt")
     assert transcript.status_code == 200
     assert result.segments[0].text in transcript.text
+    assert (
+        'filename="MeetScribe-transcript-reunion.txt"'
+        in transcript.headers["content-disposition"]
+    )
+    assert (
+        "filename*=UTF-8''MeetScribe-transcript-r%C3%A9union.txt"
+        in transcript.headers["content-disposition"]
+    )
     assert not list(app.state.upload_dir.iterdir())
 
 

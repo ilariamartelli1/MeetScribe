@@ -362,6 +362,24 @@ async function poll(jobId) {
   if (activeJob === jobId) timer = setTimeout(() => poll(jobId), 1000);
 }
 
+function responseFilename(response, fallbackFilename) {
+  const disposition = response.headers.get("content-disposition");
+  if (!disposition) return fallbackFilename;
+  const extended = /(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;]+)/i.exec(disposition);
+  if (extended) {
+    try {
+      return decodeURIComponent(extended[1].trim());
+    } catch (problem) {
+      if (problem instanceof URIError) {
+        throw new Error("The server returned an invalid download filename.");
+      }
+      throw problem;
+    }
+  }
+  const plain = /(?:^|;)\s*filename\s*=\s*"([^"]*)"/i.exec(disposition);
+  return plain?.[1] || fallbackFilename;
+}
+
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -383,7 +401,7 @@ async function downloadFile(url, filename, reportError = showError) {
       }
       throw new Error(detail);
     }
-    downloadBlob(await response.blob(), filename);
+    downloadBlob(await response.blob(), responseFilename(response, filename));
   } catch (problem) {
     reportError(problem.message);
   }

@@ -67,12 +67,17 @@ def test_job_status_hides_transcript_and_explicit_download_returns_it(
         assert response.status_code == 200
         assert response.json()["state"] == "succeeded"
         assert "result" not in response.json()
+        assert "input_filename" not in response.json()
         assert "hello" not in response.text
         assert response.headers["cache-control"] == "no-store"
 
         transcript = client.get(f"/api/v1/jobs/{job_id}/transcript.txt")
         assert transcript.status_code == 200
         assert "attachment" in transcript.headers["content-disposition"]
+        assert (
+            'filename="MeetScribe-transcript-speech.txt"'
+            in transcript.headers["content-disposition"]
+        )
         assert "Voice 1: hello" in transcript.text
         assert transcript.headers["cache-control"] == "no-store"
 
@@ -154,6 +159,10 @@ def test_minutes_api_edit_review_and_exports_are_revision_bound(
 
         text_export = client.get(f"{minutes_url}.txt")
         assert text_export.status_code == 200
+        assert (
+            'filename="MeetScribe-minutes-speech.txt"'
+            in text_export.headers["content-disposition"]
+        )
         assert text_export.text.startswith("REVIEWED\n")
         assert "La città rivedrà il piano." in text_export.text
         assert "Marta" in text_export.text
@@ -161,6 +170,10 @@ def test_minutes_api_edit_review_and_exports_are_revision_bound(
 
         json_export = client.get(f"{minutes_url}.json")
         assert json_export.status_code == 200
+        assert (
+            'filename="MeetScribe-minutes-speech.json"'
+            in json_export.headers["content-disposition"]
+        )
         payload = json_export.json()
         assert payload["schema_version"] == 1
         assert payload["review_status"] == "REVIEWED"
