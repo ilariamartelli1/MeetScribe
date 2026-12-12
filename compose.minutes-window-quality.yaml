@@ -4,3 +4,4 @@ services:
     volumes: !override
       - ./app:/app/app:ro
       - ./models:/app/models:ro
+      - ./data/debug/minutes:/app/data/debug/minutes

@@ -1,6 +1,7 @@
 services:
   app:
     build: .
+    user: "${MEETSCRIBE_UID:-1000}:${MEETSCRIBE_GID:-1000}"
     environment:
       MEETSCRIBE_DEVICE: cuda
       MEETSCRIBE_ASR_MODEL_DIR: ${MEETSCRIBE_ASR_MODEL_DIR:-models/faster-whisper-large-v3}
@@ -11,6 +12,7 @@ services:
     volumes:
       - ./models:/app/models:ro
       - ./app/model_manifests:/app/app/model_manifests:ro
+      - ./data/debug/minutes:/app/data/debug/minutes
     networks:
       - default
       - inference

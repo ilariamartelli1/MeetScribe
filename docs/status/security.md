@@ -58,12 +58,17 @@ Uploads are limited to 10 GB and three hours, streamed to a temporary app
 directory, validated, and removed after processing, cancellation or failure.
 The app does not reserve disk space before upload; the configured size ceiling
 does not guarantee that the host or container has enough temporary storage.
-Transcripts and minutes are held in memory temporarily; they are not restored
-after restart. Persistent meetings, saved audio, accounts and the planned
-retention/deletion workflow are not implemented. A downloaded transcript or
-export remains under the user's browser/device control. JSON export v1 contains
-the cited source transcript segments, so treat it as transcript data even
-though the front page does not display transcript text.
+Normal transcript and minutes state is held in memory temporarily; it is not
+restored after restart. When the minutes extractor raises an error, the app
+writes `data/debug/minutes/<job-id>.json` through a host bind mount. These
+artifacts contain model prompts and raw responses, which may include the
+transcript and draft. The directory and files are restricted to `0700` and
+`0600`, and generated files are gitignored, but they persist until manually
+removed; treat them as transcript data. Persistent meetings, saved audio,
+accounts and the planned retention/deletion workflow are not implemented. A
+downloaded transcript or export remains under the user's browser/device control.
+JSON export v1 contains the cited source transcript segments, so treat it as
+transcript data even though the front page does not display transcript text.
 
 ## Implemented safeguards
 

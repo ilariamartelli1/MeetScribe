@@ -20,6 +20,13 @@ dist/
 
 # Local meeting data and model artifacts
 /data/
+!/data/
+/data/*
+!/data/debug/
+/data/debug/*
+!/data/debug/minutes/
+/data/debug/minutes/*
+!/data/debug/minutes/.gitkeep
 /recordings/
 /uploads/
 /models/

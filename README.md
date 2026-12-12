@@ -114,6 +114,23 @@ curl --fail http://127.0.0.1:8000/api/v1/health
 docker compose down
 ```
 
+Compose runs the app as a non-root UID/GID for the host-mounted debug directory
+(`1000:1000` by default). For an account with different IDs, export these before
+running Compose:
+
+```sh
+export MEETSCRIBE_UID="$(id -u)"
+export MEETSCRIBE_GID="$(id -g)"
+```
+
+Use a non-root account; setting `MEETSCRIBE_UID=0` would run the app as root.
+Only the debug bind mount is writable; the model and source mounts remain
+read-only. This lets the app write private files without making the directory
+world-writable. When the minutes extractor raises an error, it writes
+`data/debug/minutes/<job-id>.json` with model prompts and responses, which may
+contain the transcript; treat these files as sensitive and remove them when no
+longer needed.
+
 GPU mode requires a working host NVIDIA driver and NVIDIA Container Toolkit configured for Docker. GPU visibility and the health endpoint were verified in the container on the development host with an NVIDIA GeForce RTX 4050 Laptop GPU. GPU visibility alone does not prove CUDA inference works.
 
 CLion provides two configurations for the same app and Ollama services:
