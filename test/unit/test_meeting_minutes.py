@@ -84,8 +84,9 @@ class FakeExtractor:
         self.minutes = _minutes()
 
     async def extract(
-        self, transcript: AttributedTranscript
+        self, transcript: AttributedTranscript, *, job_id: str | None = None
     ) -> MinutesExtractionResult:
+        del job_id
         self.transcripts.append(transcript)
         self.started.set()
         if self.wait:

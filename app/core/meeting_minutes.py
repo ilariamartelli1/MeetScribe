@@ -424,7 +424,7 @@ class MeetingMinutesCoordinator:
         is_regeneration: bool,
     ) -> None:
         try:
-            result = await self._extractor.extract(transcript)
+            result = await self._extractor.extract(transcript, job_id=job_id)
             if not isinstance(result, MinutesExtractionResult):
                 raise MinutesExtractionError(
                     "The minutes extractor returned an invalid result."

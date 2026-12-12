@@ -70,8 +70,9 @@ class FakeBrowserMinutesExtractor:
         pass
 
     async def extract(
-        self, transcript: AttributedTranscript
+        self, transcript: AttributedTranscript, *, job_id: str | None = None
     ) -> MinutesExtractionResult:
+        del job_id
         return MinutesExtractionResult(
             minutes=MinutesDraft(
                 summary=MINUTES_INJECTION,
