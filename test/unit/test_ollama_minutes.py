@@ -4,12 +4,12 @@ import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, cast
+from unittest.mock import patch
 
 import pytest
 
 from app.adapters import ollama_minutes
 from app.adapters.ollama_client import OllamaClient, OllamaGenerationResult
-from app.adapters.qwen_tokenizer import Qwen3PromptTokenizer
 from app.core.minutes_extractor import GenerationResult
 
 
@@ -46,13 +46,23 @@ class FakeOllamaClient:
         yield self.session_value
 
 
+def test_extractor_factory_passes_injected_tokenizer() -> None:
+    client = cast(OllamaClient, FakeOllamaClient())
+    tokenizer = FakeTokenizer()
+    with patch.object(
+        ollama_minutes, "OllamaMinutesModel", wraps=ollama_minutes.OllamaMinutesModel
+    ) as model_factory:
+        ollama_minutes.create_ollama_minutes_extractor(client, tokenizer)
+    model_factory.assert_called_once_with(client, tokenizer)
+
+
 def test_adapter_counts_runtime_rendered_prompt_and_generates_in_same_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = FakeOllamaClient()
     monkeypatch.setattr(ollama_minutes, "MINUTES_SESSION_KEEP_ALIVE", "5m")
     model = ollama_minutes.OllamaMinutesModel(
-        cast(OllamaClient, client), cast(Qwen3PromptTokenizer, FakeTokenizer())
+        cast(OllamaClient, client), FakeTokenizer()
     )
     schema: dict[str, object] = {"type": "object"}
 

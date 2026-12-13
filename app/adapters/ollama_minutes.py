@@ -4,6 +4,7 @@ import math
 import tomllib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Protocol
 from uuid import uuid4
 
 from app.adapters.ollama_client import (
@@ -19,6 +20,10 @@ from app.core.minutes_extractor import (
     GenerationResult,
     MinutesExtractionBudget,
 )
+
+
+class PromptTokenizer(Protocol):
+    def count_rendered_prompt(self, prompt: str) -> int: ...
 
 
 def _manifest_table(data: dict[str, object], key: str) -> dict[str, object]:
@@ -107,7 +112,7 @@ class _OllamaMinutesSession:
     def __init__(
         self,
         session: OllamaGenerationSession,
-        tokenizer: Qwen3PromptTokenizer,
+        tokenizer: PromptTokenizer,
     ) -> None:
         self._session = session
         self._tokenizer = tokenizer
@@ -170,12 +175,12 @@ class OllamaMinutesModel:
     def __init__(
         self,
         client: OllamaClient,
-        tokenizer: Qwen3PromptTokenizer | None = None,
+        tokenizer: PromptTokenizer | None = None,
     ) -> None:
         self._client = client
         self._tokenizer = tokenizer
 
-    def _get_tokenizer(self) -> Qwen3PromptTokenizer:
+    def _get_tokenizer(self) -> PromptTokenizer:
         if self._tokenizer is None:
             self._tokenizer = Qwen3PromptTokenizer()
         return self._tokenizer
@@ -189,8 +194,11 @@ class OllamaMinutesModel:
             yield _OllamaMinutesSession(ollama_session, tokenizer)
 
 
-def create_ollama_minutes_extractor(client: OllamaClient) -> BoundedMinutesExtractor:
+def create_ollama_minutes_extractor(
+    client: OllamaClient,
+    tokenizer: PromptTokenizer | None = None,
+) -> BoundedMinutesExtractor:
     return BoundedMinutesExtractor(
-        OllamaMinutesModel(client),
+        OllamaMinutesModel(client, tokenizer),
         DEFAULT_MINUTES_EXTRACTION_BUDGET,
     )
