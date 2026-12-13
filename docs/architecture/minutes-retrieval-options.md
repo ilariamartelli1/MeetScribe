@@ -2,8 +2,10 @@
 
 ## Status and scope
 
-This is an exploratory design note for the later minutes-context
-investigation. It compares ways to give the summary model useful context from
+This is a historical exploratory design note for the later minutes-context
+investigation. Its references to the "current" extractor and configuration
+describe the state at the time, not necessarily today's implementation. It
+compares ways to give the summary model useful context from
 long transcripts; it does not select or implement an architecture. The current
 extractor still sends the complete transcript when it fits and fails before
 inference when it does not. Do not silently truncate the transcript or treat

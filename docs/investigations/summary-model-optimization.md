@@ -47,19 +47,28 @@ context but is not counted twice.
 |---|---|
 | Laptop | RTX 4050 Laptop, 6,141 MiB VRAM; 15 GiB RAM; Intel i7-13620H |
 | Summary model | Qwen3-4B, Q4_K_M weights (about 2.33 GiB) |
-| Context allocation | 26,112 tokens |
+| Context allocation | 65,536 tokens |
 | Window / reconciliation / final narrative output caps | 2,048 / 4,096 / 512 tokens |
 | Window overlap target / token safety margin | 10% / 128 tokens |
 | KV cache / attention | Q8_0 / Flash Attention enabled |
 | Temperature / summary-stage keep-alive | 0.0 / 5 minutes |
 
-**About context allocation**: Qwen3-4B supports 32,768 tokens, so 26,112 is about 80% of its native limit,
-not a low cap. Bounded windows let the synthetic three-hour transcript be
-summarized across requests; the full meeting does not need to fit in one.
-A larger allocation allows wider windows but increases KV-cache use and does
-not by itself improve reasoning or summary quality. The latest 26,112-token
-run fit fully on the GPU with Q8_0. A controlled 32,768-token comparison has
-not been run, so 26,112 is the tested working point, not a proven optimum.
+**About context allocation**: Context limits depend on the exact model build.
+The installed `qwen3:4b` used in the later EN2001b run resolved to
+Qwen3-4B-Thinking-2507, whose Ollama metadata reports a 262,144-token native
+context. The previous 32,768-token claim was incorrect for that build; the
+configured 65,536-token allocation is 25% of its reported native limit.
+The 108,378-token figure for the 58-minute AMI transcript was a conservative
+prompt bound, not a measured maximum context or proof that a 108k allocation
+fits this laptop. A later 65,536-token EN2001b run succeeded, with 38% CPU /
+62% GPU model placement. The earlier 26,112-token profile fit fully on the GPU
+in the synthetic three-hour transcript test. Neither allocation is the model's
+native maximum or a proven hardware maximum. Bounded windows let
+the synthetic three-hour transcript be summarized across requests; the full
+meeting does not need to fit in one. A larger allocation allows wider windows
+but increases KV-cache use and does not by itself improve reasoning or summary
+quality. See the [EN2001b comparison](en2001b-summary-model-comparison.md)
+and [context-scaling findings](minutes-context-scaling.md) for those results.
 
 ## Changes that drove the improvement
 
@@ -73,7 +82,8 @@ not been run, so 26,112 is the tested working point, not a proven optimum.
   source segments, preserve supported owners/deadlines, and produce the final
   narrative from reconciled facts.
 
-The model, weight quantization and 26,112 context stayed the same. Flash
+For the three-hour comparison, the model, weight quantization and 26,112
+context stayed the same. Flash
 Attention is explicitly requested, but Ollama may already have enabled it
 automatically when supported, so it is not established as a cause of the
 improvement. The three-hour test demonstrates these changes on one synthetic
@@ -85,7 +95,7 @@ transcript, not a general quality or audio-capacity guarantee.
 |---|---|---|
 | One-request input limit | A 57-minute, 32-second audio was transcribed, but its summary was rejected before inference by the old byte-based estimate. This was not a measured GPU out-of-memory failure. | Count the rendered prompt with the model tokenizer; split long transcripts into bounded windows. |
 | Summary quality | Earlier short-case minutes duplicated a task as a decision, missed follow-ups or owners, and misclassified a calendar entry. | Extract cited topics, decisions and tasks separately; reconcile source-backed facts and preserve ambiguous/conflicting candidates. |
-| VRAM headroom | A prior smoke run at 26,112 context placed some layers on CPU. In the latest three-hour run, `ollama ps` reported 100% GPU placement with the active Q8_0/Flash Attention settings. | The current profile fit the model on the GPU in this run; the before/after runs were not a controlled A/B test, so this does not isolate which setting enabled it. |
+| VRAM headroom | A prior smoke run at 26,112 context placed some layers on CPU. In the three-hour run, `ollama ps` reported 100% GPU placement at 26,112 with Q8_0/Flash Attention settings. | The tested profile fit the model on the GPU in this run; the before/after runs were not a controlled A/B test, so this does not isolate which setting enabled it. |
 | Audio path beyond summarization | The test did not cover three-hour audio upload, decoding, ASR, diarization or export. A three-hour float32, 16 kHz mono waveform is about 659 MiB before temporary copies; whole-recording diarization may add further work. | These are estimates and risks, not measured application peaks. Measure the complete path before claiming audio capacity. |
 
 ## Three context numbers
@@ -117,7 +127,7 @@ allocation; otherwise, the result is rejected.
 Weight and KV quantization are separate: Q4_K_M reduces model-weight memory;
 Q8_0 reduces the temporary KV-cache memory.
 
-At the active 26,112-token context, estimated KV-cache sizes are:
+At the previously tested 26,112-token context, estimated KV-cache sizes are:
 
 | KV format | Cache estimate | Model weights + cache |
 |---|---:|---:|

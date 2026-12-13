@@ -372,7 +372,7 @@ before starting a job. Start the GPU app and Ollama with
 `docker compose up --build -d app ollama`. Open
 `http://127.0.0.1:8000/` in a browser. Select a mono or stereo WAV or MP3 (up
 to three hours and 10 GB), choose its language, and create a draft summary.
-The configured context is 26,112 tokens with
+The configured context is 65,536 tokens with
 up to 4,096 tokens for final reconciliation and 2,048 per extraction window.
 The extractor counts the rendered prompt with its pinned tokenizer, plans
 whole-segment windows with a 10% source-token overlap target, tracks complete

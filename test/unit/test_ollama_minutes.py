@@ -116,7 +116,7 @@ def test_adapter_counts_runtime_rendered_prompt_and_generates_in_same_session(
 
 def test_pinned_extraction_budget_matches_manifest() -> None:
     budget = ollama_minutes.load_extraction_budget()
-    assert budget.context_size == 26112
+    assert budget.context_size == 65536
     assert budget.max_generated_tokens == 4096
     assert budget.window_max_generated_tokens == 2048
     assert budget.window_overlap_percent == 10
