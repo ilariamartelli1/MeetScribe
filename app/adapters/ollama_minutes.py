@@ -7,9 +7,11 @@ from contextlib import asynccontextmanager
 from typing import Protocol
 from uuid import uuid4
 
+from app.adapters.gemma4_tokenizer import Gemma4PromptTokenizer
 from app.adapters.ollama_client import (
     OLLAMA_DONE_REASON_STOP,
     OLLAMA_MANIFEST_PATH,
+    SUMMARY_MODEL,
     OllamaClient,
     OllamaGenerationSession,
     OllamaProtocolError,
@@ -56,10 +58,10 @@ def load_extraction_budget() -> MinutesExtractionBudget:
     extraction = _manifest_table(manifest, "extraction")
     smoke = _manifest_table(manifest, "smoke")
     context_size = _manifest_int(extraction, "context_size")
-    measured_context_size = _manifest_int(smoke, "context_size")
-    if context_size > measured_context_size:
+    smoke_context_size = _manifest_int(smoke, "context_size")
+    if context_size > smoke_context_size:
         raise ValueError(
-            "Summary extraction context cannot exceed the measured model context."
+            "Summary extraction context cannot exceed the configured smoke context."
         )
     max_generated_tokens = _manifest_int(extraction, "max_generated_tokens")
     window_max_generated_tokens = _manifest_int(
@@ -182,7 +184,11 @@ class OllamaMinutesModel:
 
     def _get_tokenizer(self) -> PromptTokenizer:
         if self._tokenizer is None:
-            self._tokenizer = Qwen3PromptTokenizer()
+            self._tokenizer = (
+                Gemma4PromptTokenizer()
+                if SUMMARY_MODEL == "gemma4:e2b"
+                else Qwen3PromptTokenizer()
+            )
         return self._tokenizer
 
     @asynccontextmanager

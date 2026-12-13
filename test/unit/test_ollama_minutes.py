@@ -56,6 +56,25 @@ def test_extractor_factory_passes_injected_tokenizer() -> None:
     model_factory.assert_called_once_with(client, tokenizer)
 
 
+@pytest.mark.parametrize(
+    ("model_name", "tokenizer_class"),
+    [
+        ("qwen3:4b", "Qwen3PromptTokenizer"),
+        ("gemma4:e2b", "Gemma4PromptTokenizer"),
+    ],
+)
+def test_model_selects_matching_tokenizer(
+    model_name: str, tokenizer_class: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tokenizer = FakeTokenizer()
+    monkeypatch.setattr(ollama_minutes, "SUMMARY_MODEL", model_name)
+    monkeypatch.setattr(ollama_minutes, tokenizer_class, lambda: tokenizer)
+    model = ollama_minutes.OllamaMinutesModel(cast(OllamaClient, FakeOllamaClient()))
+
+    assert model._get_tokenizer() is tokenizer
+    assert model._get_tokenizer() is tokenizer
+
+
 def test_adapter_counts_runtime_rendered_prompt_and_generates_in_same_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
