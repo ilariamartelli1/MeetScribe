@@ -1,11 +1,14 @@
 # Model loading and unloading
 
-This diagram follows one successful recording through transcription, speaker
-labeling, and automatic minutes generation. Loading means bringing a model into
-memory for inference; unloading does **not** delete its files from disk.
+This diagram follows app startup and one successful recording through
+transcription, speaker labeling, and automatic minutes generation. Loading
+means bringing a model into memory for inference; unloading does **not** delete
+its files from disk.
 
 ```mermaid
 sequenceDiagram
+    participant Compose as Docker Compose
+    participant App as App startup
     participant Browser
     participant Tx as Transcription coordinator
     participant Gate as Shared inference gate
@@ -14,6 +17,21 @@ sequenceDiagram
     participant Diar as Community-1
     participant Client as Minutes task + Ollama client
     participant Ollama as Ollama service
+
+    Compose->>Ollama: Start service and wait for health check
+    Compose->>App: Start app
+    App->>Client: Create client and check for stale models
+    Client->>Ollama: Request loaded models (api/ps)
+    Ollama-->>Client: Loaded model names
+    loop For each model initially loaded
+        Client->>Ollama: Request unload with keep_alive set to zero
+    end
+    loop Until no models remain
+        Client->>Ollama: Check loaded models (api/ps)
+        Ollama-->>Client: Loaded model list
+    end
+    Client-->>App: All models unloaded
+    Note over App: Ready to accept work
 
     Browser->>Tx: Submit recording
     Tx->>Gate: Acquire gate
@@ -51,6 +69,13 @@ sequenceDiagram
 
 ## What happens at each handoff
 
+- **Startup:** Compose waits for Ollama to be healthy before starting the app.
+  Before accepting work, the app checks Ollama's loaded-model list, requests
+  unload for every model found, and polls until the list is empty. This also
+  handles a model left loaded after an earlier app crash. The Ollama service
+  must be dedicated to MeetScribe: this check unloads all its models, not only
+  the pinned summary model, and does not prevent other clients loading models
+  concurrently.
 - **Transcription:** The coordinator acquires the shared gate before starting a
   child process. The child lazily creates the Faster Whisper adapter, which
   verifies and loads the local model. Its `close()` unloads the model before
@@ -80,6 +105,11 @@ against other applications.
 
 ## Failures and cancellation
 
+If Ollama is unreachable, returns invalid data, or model release cannot be
+confirmed during startup, the app fails to start and does not accept work.
+Startup checks that no models are loaded; the pinned model and digest are
+checked separately when a minutes session starts.
+
 The worker closes a successfully created ASR or diarization adapter in a
 `finally` block even if its inference fails. Cancellation can instead
 terminate the child process, so those cleanup blocks are not guaranteed to
@@ -95,7 +125,9 @@ Model files remain on disk for future jobs: the speech adapters use local model
 directories, and Ollama keeps its model files in its persistent model volume.
 The next job loads the required model again.
 
-Implementation references: [transcription coordinator](../../app/core/transcription_jobs.py),
+Implementation references: [Compose configuration](../../compose.yaml),
+[app startup](../../app/main.py),
+[transcription coordinator](../../app/core/transcription_jobs.py),
 [worker](../../app/core/transcription_worker.py),
 [model factories](../../app/adapters/model_factories.py),
 [Faster Whisper adapter](../../app/adapters/faster_whisper_asr.py),

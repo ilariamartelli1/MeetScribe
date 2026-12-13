@@ -19,6 +19,7 @@ import uvicorn
 from playwright.sync_api import Browser, Page, Route, sync_playwright
 
 import app.main as main
+from app.adapters.ollama_client import OllamaClient
 from app.core.asr_contract import Language, ModelProvenance, TranscriptSegment
 from app.core.diarization_contract import (
     Diarization,
@@ -92,6 +93,10 @@ class FakeBrowserMinutesExtractor:
 
 @pytest.fixture
 def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    async def unload_stale_models(_client: OllamaClient) -> None:
+        pass
+
+    monkeypatch.setattr(OllamaClient, "unload_stale_models", unload_stale_models)
     monkeypatch.setattr(main, "SpeakerAttributedJob", FakeBrowserJob)
     monkeypatch.setattr(
         main, "create_ollama_minutes_extractor", FakeBrowserMinutesExtractor

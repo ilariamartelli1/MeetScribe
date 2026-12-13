@@ -31,7 +31,7 @@ flowchart TB
 
     subgraph compose["compose.yaml runtime"]
         app["app service<br/>GPU by default<br/>127.0.0.1:8000"]
-        ollama["ollama service<br/>optional summary profile<br/>no published port"]
+        ollama["ollama service<br/>required at startup<br/>no published port"]
         inference["internal inference network"]
         defaultNet["Compose default network"]
         app --> inference
@@ -43,7 +43,7 @@ flowchart TB
     models["./models + app/model_manifests<br/>read-only mounts"] --> app
     ollamaModels["./ollama<br/>model-data volume"] --> ollama
 
-    cpu["compose.cpu.yaml<br/>app device=cpu; removes app GPU request"]
+    cpu["compose.cpu.yaml<br/>app device=cpu; removes GPU requests"]
     dev["compose.dev.yaml<br/>mounts app source read-only;<br/>startup copies it before import"]
     offline["compose.ollama-offline.yaml<br/>app only on internal network;<br/>no published app port"]
     provision["compose.ollama-provision.yaml<br/>temporarily adds default network to Ollama"]
@@ -63,7 +63,7 @@ flowchart LR
     source["app/ source"] --> image
     image --> app["Compose app container"]
     models["Speech models on your computer"] -->|read-only mount| app
-    app -->|optional, internal network| ollama["Ollama container"]
+    app -->|internal network| ollama["Ollama container"]
 ```
 
 ## Component view
@@ -84,7 +84,7 @@ flowchart TB
 
     image -->|Compose runs image| app["MeetScribe app container"]
     models["Read-only app mounts<br/>./models + app/model_manifests"] --> app
-    app -->|HTTP over internal network| ollama["Ollama container<br/>optional summary profile"]
+    app -->|HTTP over internal network| ollama["Ollama container<br/>required at startup"]
     ollamaImage["Pinned image<br/>ollama/ollama:0.40.17"] --> ollama
     ollamaData["Persistent ./ollama volume"] --> ollama
 ```
@@ -112,16 +112,17 @@ sequenceDiagram
     participant App as MeetScribe app container
 
     Note over Compose,Data: One-time provisioning
-    Compose->>Ollama: Start with summary profile and provision override
+    Compose->>Ollama: Start with provision override
     Ollama->>Registry: ollama pull qwen3:4b
     Registry-->>Ollama: Model files
     Ollama->>Data: Persist model files in ./ollama
     Compose->>Ollama: Stop provisioning stack
 
     Note over Compose,App: Normal runtime
-    Compose->>Ollama: Start summary-profile service
+    Compose->>Ollama: Start Ollama and wait for health check
     Compose->>App: Start app service
     Note over Ollama,App: Internal network only, no published host port
+    App->>Ollama: Unload and verify any stale models
     App->>Ollama: HTTP request to ollama:11434
     Ollama-->>App: Stream generated response
 ```

@@ -1,6 +1,9 @@
 services:
   app:
     build: .
+    depends_on:
+      ollama:
+        condition: service_healthy
     user: "${MEETSCRIBE_UID:-1000}:${MEETSCRIBE_GID:-1000}"
     environment:
       MEETSCRIBE_DEVICE: cuda
@@ -18,8 +21,6 @@ services:
       - inference
   ollama:
     image: ollama/ollama:0.40.17@sha256:ccc42bcd3d5fcf7ab0d532b300382154e1a4da56fc666bdb313b78ebdd912754
-    profiles:
-      - summary
     gpus: all
     environment:
       OLLAMA_NO_CLOUD: "1"

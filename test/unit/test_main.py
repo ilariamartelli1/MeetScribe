@@ -1,14 +1,17 @@
 """Verify health and temporary job endpoints."""
 
+import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import app.main as main
+from app.adapters.ollama_client import OllamaClient
 from app.main import app
 from app.core.minutes_contract import MinutesDraft
 from app.core.minutes_extractor import MinutesExtractionResult
@@ -39,6 +42,55 @@ class FakeMinutesExtractor:
             prompt_tokens=128,
             generated_tokens=64,
         )
+
+
+@pytest.fixture(autouse=True)
+def fake_ollama_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(OllamaClient, "unload_stale_models", AsyncMock())
+
+
+def test_startup_waits_for_ollama_cleanup() -> None:
+    cleanup = OllamaClient.unload_stale_models
+    with TestClient(app, base_url="http://localhost"):
+        assert isinstance(cleanup, AsyncMock)
+        cleanup.assert_awaited_once()
+
+
+def test_startup_does_not_finish_before_ollama_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def run() -> None:
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def cleanup(_client: OllamaClient) -> None:
+            started.set()
+            await release.wait()
+
+        monkeypatch.setattr(OllamaClient, "unload_stale_models", cleanup)
+        lifespan = main.lifespan(FastAPI())
+        startup = asyncio.create_task(lifespan.__aenter__())
+        await asyncio.wait_for(started.wait(), timeout=1)
+        assert not startup.done()
+        release.set()
+        await asyncio.wait_for(startup, timeout=1)
+        await lifespan.__aexit__(None, None, None)
+
+    asyncio.run(run())
+
+
+def test_startup_fails_and_closes_client_when_cleanup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cleanup = AsyncMock(side_effect=RuntimeError("Ollama unavailable"))
+    close = AsyncMock()
+    monkeypatch.setattr(OllamaClient, "unload_stale_models", cleanup)
+    monkeypatch.setattr(OllamaClient, "aclose", close)
+    with pytest.raises(RuntimeError, match="Ollama unavailable"):
+        with TestClient(app, base_url="http://localhost"):
+            pytest.fail("The app must not start.")
+    cleanup.assert_awaited_once()
+    close.assert_awaited_once()
 
 
 def test_health_endpoint() -> None:

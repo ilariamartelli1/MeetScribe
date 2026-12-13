@@ -16,7 +16,7 @@ flowchart LR
     minutes["Meeting-minutes job<br/>in-process asyncio task"]
     extractor["Bounded extraction"]
     client["Ollama HTTP client"]
-    ollama["Optional local Ollama container<br/>pinned summary model"]
+    ollama["Local Ollama container<br/>pinned summary model"]
     draft["Minutes draft<br/>edit, review, TXT/JSON export"]
     gate["Shared inference gate<br/>serialize GPU model use"]
 
@@ -108,10 +108,11 @@ status response and is available only through the explicit transcript
 download. Audio, transcript results and minutes are temporary, in-memory or
 temporary-file state; they are not restored after an app restart.
 
-The base Compose configuration starts the app. Ollama is an optional `summary`
-profile service and has no published host port; it is reachable by the app on
-the internal inference network. The application and model processing stay
-local to the deployment.
+The base Compose configuration starts Ollama and waits for its health check
+before starting the app. Ollama has no published host port and is reachable by
+the app on the internal inference network. At startup, the app unloads any
+remaining Ollama models and verifies their release before accepting work.
+The application and model processing stay local to the deployment.
 
 Implementation references: [API routes and lifespan](../../app/main.py),
 [upload validation](../../app/infrastructure/uploads.py),

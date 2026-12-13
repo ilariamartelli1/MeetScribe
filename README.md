@@ -12,7 +12,7 @@ MeetScribe is a local, Dockerized meeting assistant in development. It transcrib
 - [`docs/`](docs/README.md): architecture notes, reports, investigations, status and the independent enhancement backlog. [`plan.md`](plan.md) tracks numbered delivery milestones.
 - `Dockerfile` and `compose*.yaml`: container build and runtime configurations.
 
-**Current status:** A FastAPI app runs in Docker with either GPU access or an explicit CPU test configuration. With the optional local Ollama profile running, a local browser page accepts bounded WAV/MP3 uploads, shows and edits only the draft meeting summary, supports review, and downloads matching TXT/JSON minutes. TXT contains minutes only; JSON export v1 also contains source transcript segments and anonymous speaker IDs. Transcript text is not included in normal job-status responses or displayed in the browser; a low-prominence footer button downloads it explicitly without leaving the page. Results are temporary and are not restored on refresh or restart. The first-release checkpoint has been verified on synthetic fixtures, not representative real meetings. See [plan.md](plan.md) for the reviewable checkpoints.
+**Current status:** A FastAPI app runs in Docker with either GPU access or an explicit CPU test configuration. With the local Ollama service running, a local browser page accepts bounded WAV/MP3 uploads, shows and edits only the draft meeting summary, supports review, and downloads matching TXT/JSON minutes. TXT contains minutes only; JSON export v1 also contains source transcript segments and anonymous speaker IDs. Transcript text is not included in normal job-status responses or displayed in the browser; a low-prominence footer button downloads it explicitly without leaving the page. Results are temporary and are not restored on refresh or restart. The first-release checkpoint has been verified on synthetic fixtures, not representative real meetings. See [plan.md](plan.md) for the reviewable checkpoints.
 
 **Product direction:** The browser displays and allows editing only of the
 summary, including topics, decisions, action items, owners and deadlines.
@@ -207,11 +207,11 @@ an image and creates and removes an isolated Compose project):
 MEETSCRIBE_DOCKER_TESTS=1 uv run --locked python -m pytest -q test/integration/test_docker.py
 ```
 
-### Optional local summary model
+### Local summary model
 
 Slice 3.1 adds a private Ollama service; slice 3.5 connects bounded minutes
-generation, summary editing and export to the job API and browser. The normal
-Compose profile does not start Ollama.
+generation, summary editing and export to the job API and browser. Compose
+starts Ollama before the app and waits for its health check.
 Its model files live in the gitignored `ollama/` directory, and the runtime
 service has no published host port. Ollama is attached only to the internal
 inference network shared with the app, with cloud features disabled. The
@@ -228,13 +228,13 @@ override gives Ollama outbound access only while pulling from the model
 registry; run these commands before starting other services in the project:
 
 ```sh
-docker compose --profile summary \
+docker compose \
   -f compose.yaml -f compose.ollama-provision.yaml up -d ollama
-docker compose --profile summary \
+docker compose \
   -f compose.yaml -f compose.ollama-provision.yaml exec ollama ollama pull qwen3:4b
-docker compose --profile summary \
+docker compose \
   -f compose.yaml -f compose.ollama-provision.yaml exec ollama ollama list
-docker compose --profile summary \
+docker compose \
   -f compose.yaml -f compose.ollama-provision.yaml down
 ```
 
@@ -252,8 +252,14 @@ HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 \
 Start the app and private model service with:
 
 ```sh
-docker compose --profile summary up --build -d app ollama
+docker compose up --build -d app ollama
 ```
+
+Before accepting work, the app checks Ollama for loaded models, requests their
+unload, and verifies that none remain. Startup fails if Ollama is unreachable
+or release cannot be verified. This protects a restart after an interrupted
+run; it assumes the private Ollama service is dedicated to this app, not
+shared with other clients that might load or use models concurrently.
 
 To check app-to-Ollama connectivity, pinned model identity, GPU placement and
 a short real-model generation with outbound networking blocked:
@@ -362,13 +368,11 @@ items, citations and source coverage. Passing this synthetic fixture does not
 establish real-meeting accuracy or three-hour audio-to-export capacity.
 
 Provision both the transcription and Community-1 models as described below
-before starting a job. To use the minutes workflow, start the GPU app and
-Ollama profile with
-`docker compose --profile summary up --build -d app ollama`; without that
-optional profile, the browser provides transcription only. Open
+before starting a job. Start the GPU app and Ollama with
+`docker compose up --build -d app ollama`. Open
 `http://127.0.0.1:8000/` in a browser. Select a mono or stereo WAV or MP3 (up
-to three hours and 10 GB), choose its language, and, with the summary profile
-running, create a draft summary. The configured context is 26,112 tokens with
+to three hours and 10 GB), choose its language, and create a draft summary.
+The configured context is 26,112 tokens with
 up to 4,096 tokens for final reconciliation and 2,048 per extraction window.
 The extractor counts the rendered prompt with its pinned tokenizer, plans
 whole-segment windows with a 10% source-token overlap target, tracks complete

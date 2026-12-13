@@ -13,6 +13,7 @@ import av
 import pytest
 from fastapi.testclient import TestClient
 
+from app.adapters.ollama_client import OllamaClient
 from app.main import app
 from app.core.transcription_jobs import TranscriptionCoordinator
 from app.infrastructure.uploads import (
@@ -29,6 +30,14 @@ from test.unit.test_transcription_jobs import FakeJob, wait_for
 
 HEADERS = {"origin": "http://localhost"}
 FIXTURES = Path(__file__).resolve().parents[1] / "data/smoke"
+
+
+@pytest.fixture(autouse=True)
+def fake_ollama_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def unload_stale_models(_client: OllamaClient) -> None:
+        pass
+
+    monkeypatch.setattr(OllamaClient, "unload_stale_models", unload_stale_models)
 
 
 def wav_bytes(samples: int = 800, sample_rate: int = 8000, channels: int = 1) -> bytes:

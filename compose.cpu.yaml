@@ -3,3 +3,5 @@ services:
     environment:
       MEETSCRIBE_DEVICE: cpu
     gpus: !reset null
+  ollama:
+    gpus: !reset null

@@ -131,9 +131,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         device = CUDA_DEVICE
     else:
         raise ValueError("MEETSCRIBE_DEVICE must be 'cuda' or 'cpu'.")
-    app.state.upload_dir = Path(tempfile.mkdtemp(prefix="meetscribe-uploads-"))
     inference_gate = InferenceGate()
     app.state.inference_gate = inference_gate
+    app.state.ollama_client = OllamaClient(inference_gate)
+    try:
+        await app.state.ollama_client.unload_stale_models()
+        app.state.upload_dir = Path(tempfile.mkdtemp(prefix="meetscribe-uploads-"))
+    except BaseException:
+        await app.state.ollama_client.aclose()
+        raise
     try:
         asr_model_manifest = load_manifest(settings.asr_model_manifest)
         app.state.coordinator = TranscriptionCoordinator(
@@ -148,12 +154,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             ),
             inference_gate=inference_gate,
         )
-        app.state.ollama_client = OllamaClient(inference_gate)
         app.state.minutes_coordinator = MeetingMinutesCoordinator(
             create_ollama_minutes_extractor(app.state.ollama_client)
         )
     except BaseException:
         app.state.upload_dir.rmdir()
+        await app.state.ollama_client.aclose()
         raise
     # ponytail: one upload at a time; use bounded reservations for parallel uploads.
     app.state.upload_lock = asyncio.Lock()
