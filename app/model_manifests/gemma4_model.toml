@@ -1,0 +1,29 @@
+name = "Gemma 4 E2B Q4_K_M"
+model = "gemma4:e2b"
+model_digest = "sha256:b37049369adfe3d2b653af0ab301a062ca5cbe96ace6aa0d3f2559ee9b563fc2"
+model_layer_digest = "sha256:6dd7ac24fe13a238898e16e253ebc7a72fa27fb83f2658c2f6c241df3af5937d"
+model_layer_size_bytes = 3502493472
+license_layer_digest = "sha256:7339fa418c9ad3e8e12e74ad0fd26a9cc4be8703f9c110728a992b193be85cb2"
+quantization = "Q4_K_M"
+upstream_model_id = "google/gemma-4-E2B-it"
+source_url = "https://ollama.com/library/gemma4:e2b"
+license = "Apache-2.0"
+license_url = "https://www.apache.org/licenses/LICENSE-2.0"
+
+[smoke]
+context_size = 32768
+max_generated_tokens = 16
+temperature = 0.0
+keep_alive = "5m"
+think = false
+response_format = "json"
+
+[extraction]
+context_size = 32768
+max_generated_tokens = 8192
+window_max_generated_tokens = 2048
+window_overlap_percent = 10
+summary_output_tokens = 512
+tokenizer_safety_margin_tokens = 128
+session_keep_alive = "5m"
+temperature = 0.0

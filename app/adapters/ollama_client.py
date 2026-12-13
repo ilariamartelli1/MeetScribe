@@ -1,6 +1,7 @@
 import asyncio
 import json
 import math
+import os
 import tomllib
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -13,10 +14,19 @@ from app.infrastructure.inference_gate import InferenceGate
 from app.infrastructure.model_integrity import MANIFEST_DIR
 
 OLLAMA_BASE_URL = "http://ollama:11434"
-OLLAMA_MANIFEST_PATH = MANIFEST_DIR / "summary_model.toml"
+SUMMARY_MODEL = os.environ.get("MEETSCRIBE_SUMMARY_MODEL", "qwen3:4b")
+_MODEL_MANIFESTS = {
+    "qwen3:4b": "summary_model.toml",
+    "gemma4:e2b": "gemma4_model.toml",
+}
+if SUMMARY_MODEL not in _MODEL_MANIFESTS:
+    raise ValueError(f"Unsupported summary model: {SUMMARY_MODEL!r}.")
+OLLAMA_MANIFEST_PATH = MANIFEST_DIR / _MODEL_MANIFESTS[SUMMARY_MODEL]
 OLLAMA_DONE_REASON_STOP: Final = "stop"
 _OLLAMA_MANIFEST = tomllib.loads(OLLAMA_MANIFEST_PATH.read_text())
 MODEL_NAME = _OLLAMA_MANIFEST["model"]
+if MODEL_NAME != SUMMARY_MODEL:
+    raise ValueError("Summary model manifest does not match the selected model.")
 MODEL_DIGEST = _OLLAMA_MANIFEST["model_digest"].removeprefix("sha256:")
 
 

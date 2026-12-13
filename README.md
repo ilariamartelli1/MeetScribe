@@ -258,6 +258,34 @@ Start the app and private model service with:
 docker compose up --build -d app ollama
 ```
 
+#### Optional Gemma 4 E2B test
+
+Qwen remains the default. To try Gemma 4 E2B instead, provision the pinned
+`gemma4:e2b` Ollama model and its tokenizer first. The model download is
+approximately 4.6 GB. These commands stop the current Compose stack; run them
+only when no job is in progress:
+
+```sh
+docker compose down
+docker compose -f compose.yaml -f compose.ollama-provision.yaml up -d ollama
+docker compose -f compose.yaml -f compose.ollama-provision.yaml exec ollama ollama pull gemma4:e2b
+docker compose -f compose.yaml -f compose.ollama-provision.yaml down
+HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 \
+  uv run --locked hf download unsloth/gemma-4-E2B-it tokenizer.json \
+  --revision d36bdd3855c82a6a1a23f7c459b749f5724ae75d \
+  --local-dir models/gemma4-e2b-tokenizer
+MEETSCRIBE_SUMMARY_MODEL=gemma4:e2b docker compose up --build -d app ollama
+```
+
+The Gemma Q4_K_M manifest uses a 32,768-token context, an 8,192-token total
+output cap, and a 2,048-token per-window cap. This profile completed AMI
+EN2001b and ES2010a runs; the 65,536-context profile was much more verbose on
+EN2001b, so 32,768 is the recommended starting point. Generated minutes remain
+drafts and need human review. A changed upstream Ollama tag will fail the
+pinned digest check rather than silently switching models. To return to Qwen, run
+`docker compose up --build -d app ollama` without `MEETSCRIBE_SUMMARY_MODEL`
+set.
+
 Before accepting work, the app checks Ollama for loaded models, requests their
 unload, and verifies that none remain. Startup fails if Ollama is unreachable
 or release cannot be verified. This protects a restart after an interrupted
