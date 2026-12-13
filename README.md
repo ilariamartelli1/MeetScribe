@@ -27,10 +27,23 @@ recordings and potential team use.
 
 ## Local setup
 
-Tested with Python 3.12.3 and [uv](https://docs.astral.sh/uv/) 0.11.6 on Linux. `uv.lock` pins the full Python dependency tree. Install the exact locked dependencies:
+Tested with Python 3.12.3, Node.js 24.16.0 and [uv](https://docs.astral.sh/uv/) 0.11.6 on Linux. `uv.lock` and `app/web/package-lock.json` pin the Python and frontend dependency trees. Install the exact locked dependencies:
 
 ```sh
 uv sync --locked --group dev
+```
+
+CLion run configurations are intentionally local and gitignored. Configure
+them as described in [CLion run configurations](#clion-run-configurations-local)
+to build the React assets automatically. **MeetScribe App** and
+**Integration - Docker - CPU App** build the assets in Docker. For terminal-only
+runs, build the assets with:
+
+```sh
+cd app/web
+npm ci
+npm run build
+cd ../..
 ```
 
 Run the app locally in one terminal and check it in another:
@@ -48,6 +61,25 @@ uv run --locked ruff check app test
 uv run --locked ruff format --check app test
 uv run --locked mypy
 ```
+
+### CLion run configurations (local)
+
+Run configurations are gitignored and must be created once in CLion. Create an
+NPM configuration named **Build React Assets** for `app/web/package.json`, with
+command `run` and script `build:clion`. The script installs the locked
+dependencies and builds the React assets.
+
+Add **Build React Assets** under **Before launch → Run Another Configuration**
+for local **MeetScribe Debug**, Docker **MeetScribe Dev**, **Unit Tests**, and
+**Integration - Browser - Fake Inference**. Set **MeetScribe Dev** to build the
+Compose image (`--build`); the pre-launch task also creates the host-mounted
+`app/web/dist` assets.
+
+For frontend hot reload, create an NPM configuration named **MeetScribe Web
+Dev** for the same package, command `run`, script `dev`, and add **Build React
+Assets** as its pre-launch task. Start it alongside **MeetScribe Debug** or
+**MeetScribe Dev**, then open `http://127.0.0.1:5173`. Vite proxies API requests
+to the local FastAPI server.
 
 Run pytest as `python -m pytest` so the repository root is on the import path.
 Unit tests live in `test/unit/`; Docker and GPU integration tests live in
@@ -133,26 +165,22 @@ longer needed.
 
 GPU mode requires a working host NVIDIA driver and NVIDIA Container Toolkit configured for Docker. GPU visibility and the health endpoint were verified in the container on the development host with an NVIDIA GeForce RTX 4050 Laptop GPU. GPU visibility alone does not prove CUDA inference works.
 
-CLion provides two configurations for the same app and Ollama services:
+Use these two local CLion configurations for the same app and Ollama services:
 
 | Configuration | Compose/build behavior | App code behavior | Use |
 |---|---|---|---|
-| **MeetScribe Dev** | `compose.yaml` followed by the `compose.dev.yaml` overlay; starts with `--no-build` | Copies the mounted `./app` source into a private container directory at startup; no auto-reload; dependencies still come from the image | Everyday development without rebuilding; restart the app deliberately to load edits |
+| **MeetScribe Dev** | `compose.yaml` followed by the `compose.dev.yaml` overlay; builds the image before startup | Copies the mounted `./app` source into a private container directory at startup; no auto-reload; dependencies still come from the image | Everyday development; restart the app deliberately to load edits |
 | **MeetScribe App** | `compose.yaml`; starts with `--build` | App code is baked into the image; no working-tree source mount or reload | Check the packaged, production-like app image |
 
 The equivalent manual command for **MeetScribe Dev** is:
 
 ```sh
-docker compose -f compose.yaml -f compose.dev.yaml up -d --no-build app ollama
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build app ollama
 ```
 
-**MeetScribe Dev** needs an existing app image. Build it on first use and after
-changing dependencies or the image definition (for example, `pyproject.toml`,
-`uv.lock` or `Dockerfile`):
-
-```sh
-docker compose -f compose.yaml -f compose.dev.yaml build app
-```
+The **MeetScribe Dev** configuration builds the image and runs **Build React
+Assets** before startup. Its host source mount needs the generated assets; the
+image also builds them for the packaged app.
 
 The host source is mounted read-only only as the input to this startup copy;
 the running app imports the private copy and does not watch host edits. After

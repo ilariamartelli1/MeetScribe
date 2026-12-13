@@ -208,8 +208,12 @@ def test_real_api_upload_summary_edit_review_and_direct_transcript_download(
     page.get_by_role("button", name="Add action item").click()
     action_editor = page.locator("#action-items")
     action_editor.get_by_label("Action").fill("Ask Marta to review the plan")
-    action_editor.get_by_label("Owner").fill("Marta")
-    action_editor.get_by_label("Deadline wording").fill("March 5, 2027")
+    owner = action_editor.get_by_label("Owner")
+    owner.press_sequentially("Marta Rossi")
+    assert owner.input_value() == "Marta Rossi"
+    deadline = action_editor.get_by_label("Deadline wording")
+    deadline.press_sequentially("March 5, 2027")
+    assert deadline.input_value() == "March 5, 2027"
     action_editor.get_by_label("Absolute date").fill("2027-03-05")
     page.get_by_role("button", name="Save edits").click()
     page.get_by_text("Summary edits saved.").wait_for()

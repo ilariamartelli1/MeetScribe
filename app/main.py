@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
@@ -97,12 +98,10 @@ def _attachment_content_disposition(
 
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+WEB_BUILD_DIR = WEB_DIR / "dist"
 WEB_PATHS = {
     "/",
     "/transcript-download",
-    "/static/app.js",
-    "/static/transcript.js",
-    "/static/styles.css",
 }
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
@@ -213,7 +212,7 @@ async def protect_job_requests(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     jobs_path = f"{settings.api_prefix}/jobs"
-    if request.url.path in WEB_PATHS:
+    if request.url.path in WEB_PATHS or request.url.path.startswith("/static/"):
         if request.url.hostname not in ("localhost", "127.0.0.1", "::1"):
             return Response(status_code=403, headers={"Cache-Control": "no-store"})
         response = await call_next(request)
@@ -244,27 +243,29 @@ async def protect_job_requests(
 
 @app.get("/", include_in_schema=False)
 def browser_page() -> FileResponse:
-    return FileResponse(WEB_DIR / "index.html")
+    return browser_page_file("index.html")
 
 
 @app.get("/transcript-download", include_in_schema=False)
 def transcript_download_page() -> FileResponse:
-    return FileResponse(WEB_DIR / "transcript.html")
+    return browser_page_file("transcript.html")
 
 
-@app.get("/static/app.js", include_in_schema=False)
-def browser_script() -> FileResponse:
-    return FileResponse(WEB_DIR / "app.js", media_type="text/javascript")
+def browser_page_file(filename: str) -> FileResponse:
+    path = WEB_BUILD_DIR / filename
+    if not path.is_file():
+        raise HTTPException(
+            status_code=503,
+            detail="Browser assets are not built. Run npm ci and npm run build in app/web.",
+        )
+    return FileResponse(path)
 
 
-@app.get("/static/transcript.js", include_in_schema=False)
-def transcript_script() -> FileResponse:
-    return FileResponse(WEB_DIR / "transcript.js", media_type="text/javascript")
-
-
-@app.get("/static/styles.css", include_in_schema=False)
-def browser_styles() -> FileResponse:
-    return FileResponse(WEB_DIR / "styles.css", media_type="text/css")
+app.mount(
+    "/static",
+    StaticFiles(directory=WEB_BUILD_DIR, check_dir=False),
+    name="browser-static",
+)
 
 
 @app.get(f"{settings.api_prefix}/health")
