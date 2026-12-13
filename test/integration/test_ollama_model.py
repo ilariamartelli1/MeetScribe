@@ -149,6 +149,7 @@ def test_pinned_ollama_model_runs_offline_on_gpu() -> None:
                 smoke_settings["keep_alive"],
                 str(smoke_settings["think"]).lower(),
                 smoke_settings["response_format"],
+                "--keep-loaded-for-inspection",
             ],
             cwd=PROJECT_ROOT,
             env=env,
@@ -164,6 +165,7 @@ def test_pinned_ollama_model_runs_offline_on_gpu() -> None:
         assert result["context_size"] == smoke_settings["context_size"]
         assert result["think"] is smoke_settings["think"]
         assert result["response_format"] == smoke_settings["response_format"]
+        assert result["model_unloaded"] is False
         assert result["done_reason"] == "stop"
         assert result["response_nonempty"] is True
 

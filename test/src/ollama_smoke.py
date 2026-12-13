@@ -1,7 +1,8 @@
-"""Run a short local Ollama generation from the application container."""
+"""Run an Ollama smoke generation, unloading afterward unless inspecting placement."""
 
 import json
 import sys
+import time
 import urllib.request
 from typing import Any
 
@@ -18,6 +19,9 @@ if THINK_VALUE not in {"true", "false"}:
     raise SystemExit("The smoke-test thinking option must be true or false.")
 THINK = THINK_VALUE == "true"
 RESPONSE_FORMAT = sys.argv[8]
+KEEP_LOADED_FOR_INSPECTION = sys.argv[9:] == ["--keep-loaded-for-inspection"]
+if len(sys.argv) > 9 and not KEEP_LOADED_FOR_INSPECTION:
+    raise SystemExit("Unknown Ollama smoke-test option.")
 
 
 def request_json(path: str, payload: dict[str, object] | None = None) -> dict[str, Any]:
@@ -39,6 +43,29 @@ def request_json(path: str, payload: dict[str, object] | None = None) -> dict[st
     return result
 
 
+def unload_model() -> None:
+    request_json("/api/generate", {"model": MODEL, "keep_alive": 0})
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        models = request_json("/api/ps").get("models")
+        if not isinstance(models, list):
+            raise SystemExit("Ollama returned an invalid loaded model list.")
+        loaded_names: list[str] = []
+        for model in models:
+            if not isinstance(model, dict):
+                raise SystemExit("Ollama returned an invalid loaded model entry.")
+            names = [model[key] for key in ("name", "model") if key in model]
+            if not names or any(
+                not isinstance(name, str) or not name.strip() for name in names
+            ):
+                raise SystemExit("Ollama returned an invalid loaded model entry.")
+            loaded_names.extend(names)
+        if MODEL not in loaded_names:
+            return
+        time.sleep(0.1)
+    raise SystemExit(f"Ollama did not unload {MODEL} after the smoke test.")
+
+
 tags = request_json("/api/tags")
 matches = [model for model in tags["models"] if model["name"] == MODEL]
 if len(matches) != 1:
@@ -55,31 +82,37 @@ quantization = details["quantization_level"]
 if quantization != "Q4_K_M":
     raise SystemExit(f"Unexpected model quantization: {quantization}.")
 
-generation = request_json(
-    "/api/generate",
-    {
-        "model": MODEL,
-        "prompt": "Return a JSON object with the single field ready set to true.",
-        "stream": False,
-        "keep_alive": KEEP_ALIVE,
-        "think": THINK,
-        "format": RESPONSE_FORMAT,
-        "options": {
-            "num_ctx": CONTEXT_SIZE,
-            "num_predict": MAX_GENERATED_TOKENS,
-            "temperature": TEMPERATURE,
-        },
-    },
-)
-response_text = generation.get("response", "").strip()
-if not generation.get("done") or not response_text:
-    raise SystemExit("Ollama did not complete the smoke generation.")
 try:
-    parsed_response = json.loads(response_text)
-except json.JSONDecodeError as exc:
-    raise SystemExit("Ollama returned invalid JSON in the smoke generation.") from exc
-if parsed_response != {"ready": True}:
-    raise SystemExit("Ollama returned an unexpected JSON smoke result.")
+    generation = request_json(
+        "/api/generate",
+        {
+            "model": MODEL,
+            "prompt": "Return a JSON object with the single field ready set to true.",
+            "stream": False,
+            "keep_alive": KEEP_ALIVE,
+            "think": THINK,
+            "format": RESPONSE_FORMAT,
+            "options": {
+                "num_ctx": CONTEXT_SIZE,
+                "num_predict": MAX_GENERATED_TOKENS,
+                "temperature": TEMPERATURE,
+            },
+        },
+    )
+    response_text = generation.get("response", "").strip()
+    if not generation.get("done") or not response_text:
+        raise SystemExit("Ollama did not complete the smoke generation.")
+    try:
+        parsed_response = json.loads(response_text)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(
+            "Ollama returned invalid JSON in the smoke generation."
+        ) from exc
+    if parsed_response != {"ready": True}:
+        raise SystemExit("Ollama returned an unexpected JSON smoke result.")
+finally:
+    if not KEEP_LOADED_FOR_INSPECTION:
+        unload_model()
 
 print(
     json.dumps(
@@ -93,6 +126,7 @@ print(
             "max_generated_tokens": MAX_GENERATED_TOKENS,
             "temperature": TEMPERATURE,
             "keep_alive": KEEP_ALIVE,
+            "model_unloaded": not KEEP_LOADED_FOR_INSPECTION,
             "think": THINK,
             "response_format": RESPONSE_FORMAT,
             "prompt_tokens": generation.get("prompt_eval_count"),
