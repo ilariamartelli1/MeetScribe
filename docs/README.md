@@ -8,6 +8,8 @@
   system flow, Python modules, Docker/uv deployment and job lifecycle.
 - [Investigations](investigations/): experiments, comparisons and analyses
   of technical behavior and limitations.
+- [AMI summary-model comparison](investigations/ami-summary-model-comparison.md):
+  Qwen3, Gemma 3 and Gemma 4 runtime, quality and resource results.
 - [EN2001b end-to-end summary-model comparison](investigations/en2001b-summary-model-comparison.md):
   Qwen and Gemma configurations on the same audio, with timing, placement and
   validation results.
