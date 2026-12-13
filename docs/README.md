@@ -4,6 +4,8 @@
   checkpoints and feasibility work.
 - [Architecture](architecture/): proposed designs, options and planning
   estimates; proposals are not necessarily implemented.
+- [Architecture diagrams](diagrams/README.md): current Mermaid views of the
+  system flow, Python modules, Docker/uv deployment and job lifecycle.
 - [Investigations](investigations/): experiments, comparisons and analyses
   of technical behavior and limitations.
 - [EN2001b end-to-end summary-model comparison](investigations/en2001b-summary-model-comparison.md):

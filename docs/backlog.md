@@ -45,16 +45,19 @@ or approve its implementation.
 
 ### ENH-003 — Architecture diagrams
 
-- Status: idea
+- Status: done
 - Goal: Document MeetScribe's architecture in contributor-maintainable Mermaid
   diagrams.
 - Acceptance criteria: Create diagrams for the high-level MeetScribe flow,
   Python module interactions (including jobs and workers), and Docker/uv
   structure. Verify each diagram against the implemented code and configuration.
+- Verification: [Architecture diagrams](diagrams/README.md) cross-checked
+  against the Python modules, Dockerfile, Compose files, `pyproject.toml` and
+  `uv.lock`.
 - Depends on: none
 - Notes / references: A job-lifecycle/state-transition diagram covering
-  transcription and minutes jobs, cancellation, and result retention may also
-  materially help contributors; assess it when designing the diagrams.
+  transcription and minutes jobs, cancellation, and result retention was added
+  as well.
 
 ### ENH-004 — Include input filename in export names
 
