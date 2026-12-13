@@ -46,5 +46,4 @@ dist/
 .idea/*
 !.idea/runConfigurations/
 .idea/runConfigurations/*
-!.idea/runConfigurations/MeetScribe_Dev.xml
 .vscode/
