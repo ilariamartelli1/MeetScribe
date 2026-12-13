@@ -1,0 +1,8 @@
+name = "Gemma 3 4B tokenizer"
+model_id = "unsloth/gemma-3-4b-it"
+revision = "bf46152c47f5dd20b896357cb51abc4c03b8ee8c"
+
+[files]
+"tokenizer.json" = "4667f2089529e8e7657cfb6d1c19910ae71ff5f28aa7ab2ff2763330affad795"
+
+[optional_files]
