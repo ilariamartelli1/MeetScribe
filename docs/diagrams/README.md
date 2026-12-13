@@ -12,3 +12,5 @@ the corresponding code or configuration changes.
   Compose services, mounts, networks and development overlays.
 - [Job lifecycle](job-lifecycle.md): transcription/minutes states, cancellation
   and temporary-result retention.
+- [Model loading and unloading](model-loading.md): speech model handoffs,
+  Ollama sessions and the shared inference gate.
