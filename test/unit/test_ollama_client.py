@@ -13,8 +13,10 @@ from app.adapters.ollama_client import (
     MODEL_DIGEST,
     MODEL_NAME,
     OllamaClient,
+    OllamaClientError,
     OllamaModelDigestError,
     OllamaModelReleaseError,
+    OllamaModelReleaseTimeoutError,
     OllamaModelUnavailableError,
     OllamaProtocolError,
 )
@@ -43,6 +45,108 @@ def _generation(text: str = "draft") -> bytes:
         ).encode()
         + b"\n"
     )
+
+
+@pytest.mark.parametrize("initial_models", [[], [MODEL_NAME, "other:latest"]])
+def test_startup_unloads_all_loaded_models_and_verifies_release(
+    initial_models: list[str],
+) -> None:
+    loaded = initial_models.copy()
+    unloads: list[str] = []
+    ps_requests = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal ps_requests
+        if request.url.path == "/api/ps":
+            ps_requests += 1
+            return httpx.Response(
+                200, json={"models": [{"name": name} for name in loaded]}
+            )
+        if request.url.path == "/api/generate":
+            payload = json.loads(request.content)
+            assert payload["keep_alive"] == 0
+            name = payload["model"]
+            unloads.append(name)
+            loaded.remove(name)
+            return httpx.Response(200, json={"done": True})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = OllamaClient(InferenceGate(), transport=httpx.MockTransport(handle))
+
+    async def run() -> None:
+        await client.unload_stale_models()
+        await client.aclose()
+
+    asyncio.run(run())
+    assert unloads == initial_models
+    assert ps_requests >= 2
+
+
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        ("unreachable", httpx.ConnectError),
+        ("invalid", OllamaProtocolError),
+        ("unload", httpx.HTTPStatusError),
+        ("timeout", OllamaModelReleaseTimeoutError),
+    ],
+)
+def test_startup_rejects_unconfirmed_model_release(
+    failure: str, error: type[Exception]
+) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if failure == "unreachable":
+            raise httpx.ConnectError("Ollama unavailable", request=request)
+        if request.url.path == "/api/ps":
+            if failure == "invalid":
+                return httpx.Response(200, json={"models": [{}]})
+            return httpx.Response(200, json={"models": [{"name": MODEL_NAME}]})
+        if request.url.path == "/api/generate":
+            return httpx.Response(500 if failure == "unload" else 200)
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = OllamaClient(
+        InferenceGate(),
+        transport=httpx.MockTransport(handle),
+        unload_timeout_seconds=0.01,
+        poll_interval_seconds=0.001,
+    )
+
+    async def run() -> None:
+        with pytest.raises(error):
+            await client.unload_stale_models()
+        await client.aclose()
+
+    asyncio.run(run())
+
+
+def test_startup_waits_until_ollama_reports_model_unloaded() -> None:
+    ps_requests = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal ps_requests
+        if request.url.path == "/api/ps":
+            ps_requests += 1
+            models = [{"name": MODEL_NAME}] if ps_requests < 3 else []
+            return httpx.Response(200, json={"models": models})
+        if request.url.path == "/api/generate":
+            return httpx.Response(200, json={"done": True})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    client = OllamaClient(
+        InferenceGate(),
+        transport=httpx.MockTransport(handle),
+        poll_interval_seconds=0.001,
+    )
+
+    async def run() -> None:
+        await client.unload_stale_models()
+        await client.aclose()
+        with pytest.raises(OllamaClientError, match="closed"):
+            await client.unload_stale_models()
+
+    asyncio.run(run())
+    assert ps_requests == 3
 
 
 def test_generate_uses_pinned_model_disables_retention_and_waits_for_unload() -> None:

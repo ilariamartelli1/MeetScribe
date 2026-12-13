@@ -155,6 +155,19 @@ class OllamaClient:
             self._closed = True
             await self._client.aclose()
 
+    async def unload_stale_models(self) -> None:
+        if self._closed:
+            raise OllamaClientError("The Ollama client is closed.")
+        models = await self._loaded_models()
+        for name in models:
+            response = await self._client.post(
+                "/api/generate",
+                json={"model": name, "keep_alive": 0},
+                timeout=30,
+            )
+            response.raise_for_status()
+        await self._wait_until_unloaded(all_models=True)
+
     async def _acquire_gate(self) -> None:
         while not self._inference_gate.try_acquire():
             await asyncio.sleep(self._poll_interval)
@@ -262,34 +275,39 @@ class OllamaClient:
         await self._wait_until_unloaded()
         session.model_released = True
 
-    async def _wait_until_unloaded(self) -> None:
+    async def _loaded_models(self) -> list[str]:
+        response = await self._client.get("/api/ps", timeout=5)
+        response.raise_for_status()
+        payload = self._response_object(response, "loaded model list")
+        models = payload.get("models")
+        if not isinstance(models, list):
+            raise OllamaProtocolError("Ollama returned an invalid loaded model list.")
+        names: list[str] = []
+        for model in models:
+            if not isinstance(model, dict):
+                raise OllamaProtocolError(
+                    "Ollama returned an invalid loaded model entry."
+                )
+            name = model.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise OllamaProtocolError(
+                    "Ollama returned a loaded model without a name."
+                )
+            names.append(name)
+        return names
+
+    async def _wait_until_unloaded(self, *, all_models: bool = False) -> None:
         deadline = asyncio.get_running_loop().time() + self._unload_timeout
         while True:
-            response = await self._client.get("/api/ps", timeout=5)
-            response.raise_for_status()
-            payload = self._response_object(response, "loaded model list")
-            models = payload.get("models")
-            if not isinstance(models, list):
-                raise OllamaProtocolError(
-                    "Ollama returned an invalid loaded model list."
-                )
-            for model in models:
-                if not isinstance(model, dict):
-                    raise OllamaProtocolError(
-                        "Ollama returned an invalid loaded model entry."
-                    )
-                name = model.get("name")
-                if not isinstance(name, str):
-                    raise OllamaProtocolError(
-                        "Ollama returned a loaded model without a name."
-                    )
-                if name == MODEL_NAME:
-                    break
-            else:
+            models = await self._loaded_models()
+            released = not models if all_models else MODEL_NAME not in models
+            if released:
                 return
             if asyncio.get_running_loop().time() >= deadline:
                 raise OllamaModelReleaseTimeoutError(
-                    "Ollama did not unload the pinned model before the timeout."
+                    "Ollama did not unload "
+                    f"{'all models' if all_models else 'the pinned model'} "
+                    "before the timeout."
                 )
             await asyncio.sleep(self._poll_interval)
 
